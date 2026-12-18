@@ -15,6 +15,8 @@ function load(k, d) { try { const v = JSON.parse(localStorage.getItem('cbl.' + k
 function save(k, v) { try { localStorage.setItem('cbl.' + k, JSON.stringify(v)); } catch { } }
 const S = Object.assign({ endpoint: 'auto', appId: '1089', selected: [], backfillPages: 10, unvalidated: false, notify: { sig: true, strong: false, vol: false, conn: true } }, load('settings', {}));
 if (S.notify.lvl == null) S.notify.lvl = true;
+for (const k of ['lvNear', 'lvBreak', 'lvSq']) if (S.notify[k] == null) S.notify[k] = k !== 'lvNear';
+if (!Array.isArray(S.alertSyms)) S.alertSyms = null; // null = all monitored markets
 S.lv = Object.assign({ minT: 3, tol: 0.25 }, S.lv || {});
 const saveS = () => save('settings', S);
 
@@ -22,8 +24,8 @@ const logLines = [];
 function log(m) { logLines.unshift(new Date().toLocaleTimeString() + '  ' + m); logLines.length = Math.min(logLines.length, 80); const el = $('#log'); if (el) el.textContent = logLines.join('\n'); }
 function toast(m) { const d = document.createElement('div'); d.textContent = m; $('#toast').appendChild(d); setTimeout(() => d.remove(), 5000); }
 async function notify(kind, title, body) {
+  if (!S.notify[kind]) return; // off means fully off: no pop-up in the app either
   toast(title + ' — ' + body);
-  if (!S.notify[kind]) return;
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
@@ -243,6 +245,7 @@ const App = {
     x.P.push(q); x.T.push(e); x.pending.push([q, e]); x.lastTickAt = Date.now();
     if (x.T.length > MEM_CAP + 5000) { x.T = x.T.slice(-MEM_CAP); x.P = x.P.slice(-MEM_CAP); }
     Signals.onTick(s, q, e);
+    Plan.onTick(s, q, e);
     UI.onTick(s, q, e);
   },
   async fillGap(s, from, to) {
@@ -328,7 +331,8 @@ const UI = {
     $('#mSym').onchange = () => Chart.draw(); $('#mTf').onchange = () => Chart.draw();
     ['iEma', 'iBb', 'iSr', 'iTl', 'iSq', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
     $('#mOlder').onclick = async e => { e.target.disabled = true; try { await App.loadOlder($('#mSym').value); } catch (er) { log(er.message); } e.target.disabled = false; Chart.draw(); };
-    $('#sRun').onclick = () => Lab.run(); $('#lRun').onclick = () => Lv.test();
+    Risk.bind();
+    $('#sRun').onclick = () => Lab.run(); $('#rvRun').onclick = () => Review.run(); $('#lRun').onclick = () => Lv.test();
     $('#lvT').onchange = e => { S.lv.minT = Math.max(2, +e.target.value || 3); saveS(); Lv.cache = {}; }; $('#lvTol').onchange = e => { S.lv.tol = Math.max(0.05, +e.target.value || 0.25); saveS(); }; $('#sAll').onclick = () => Lab.all();
     $('#bStrat').onchange = () => this.bParams(); $('#bSym').onchange = () => this.bScale();
     $('#bRun').onclick = () => BT.run(); $('#bCompare').onclick = () => BT.compare(); $('#bCsv').onclick = () => BT.csv();
@@ -337,7 +341,8 @@ const UI = {
     $('#cfgApp').onchange = e => { S.appId = e.target.value.trim() || '1089'; saveS(); };
     $('#cfgPages').onchange = e => { S.backfillPages = Math.max(1, Math.min(40, +e.target.value || 4)); saveS(); };
     $('#cfgReconnect').onclick = () => { try { D.ws && D.ws.close(); } catch { } clearTimeout(D.rt); D.rt = null; D.start().then(ok => ok && App.afterConnect()); };
-    const nmap = { nSig: 'sig', nStrong: 'strong', nVol: 'vol', nConn: 'conn', nLvl: 'lvl' };
+    const nmap = { nSig: 'sig', nStrong: 'strong', nVol: 'vol', nConn: 'conn', nLvl: 'lvl', nLvNear: 'lvNear', nLvBreak: 'lvBreak', nLvSq: 'lvSq' };
+    $('#alertSyms').onchange = () => { const all = [...document.querySelectorAll('#alertSyms input')]; const on = all.filter(i => i.checked).map(i => i.dataset.a); S.alertSyms = on.length === all.length ? null : on; saveS(); };
     for (const id in nmap) $('#' + id).onchange = e => { S.notify[nmap[id]] = e.target.checked; saveS(); };
     $('#cfgUnval').onchange = e => { S.unvalidated = e.target.checked; saveS(); };
     $('#nAllow').onclick = async () => { try { const p = await Notification.requestPermission(); toast('Notifications: ' + p); } catch { toast('This browser does not support notifications here. Add to Home Screen first.'); } };
@@ -350,13 +355,14 @@ const UI = {
     const all = App.symbols.length ? App.symbols : S.selected.map(s => App.info(s));
     const sel = all.filter(x => S.selected.includes(x.symbol));
     const opts = list => list.map(x => `<option value="${esc(x.symbol)}">${esc(x.name)}</option>`).join('');
-    for (const id of ['mSym', 'sSym', 'bSym', 'vSym', 'xSym']) { const el = $('#' + id), v = el.value; el.innerHTML = opts(sel.length ? sel : all); if (v) el.value = v; }
+    for (const id of ['mSym', 'sSym', 'bSym', 'vSym', 'xSym', 'rSym']) { const el = $('#' + id), v = el.value; el.innerHTML = opts(sel.length ? sel : all); if (v) el.value = v; }
     $('#bStrat').innerHTML = Object.entries(Core.STRATS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join('');
     this.bParams(); this.bScale();
   },
   settings() {
     $('#cfgEp').value = S.endpoint; $('#cfgApp').value = S.appId; $('#cfgPages').value = S.backfillPages;
-    $('#nSig').checked = S.notify.sig; $('#nStrong').checked = S.notify.strong; $('#nVol').checked = S.notify.vol; $('#nConn').checked = S.notify.conn; $('#nLvl').checked = S.notify.lvl; $('#lvT').value = S.lv.minT; $('#lvTol').value = S.lv.tol; $('#cfgUnval').checked = S.unvalidated;
+    $('#nSig').checked = S.notify.sig; $('#nStrong').checked = S.notify.strong; $('#nVol').checked = S.notify.vol; $('#nConn').checked = S.notify.conn; $('#nLvl').checked = S.notify.lvl; $('#nLvNear').checked = S.notify.lvNear; $('#nLvBreak').checked = S.notify.lvBreak; $('#nLvSq').checked = S.notify.lvSq;
+    $('#alertSyms').innerHTML = S.selected.map(sy => `<label class="c"><input type="checkbox" data-a="${esc(sy)}" ${!S.alertSyms || S.alertSyms.includes(sy) ? 'checked' : ''}> ${esc(App.info(sy).name)}</label>`).join(''); $('#lvT').value = S.lv.minT; $('#lvTol').value = S.lv.tol; $('#cfgUnval').checked = S.unvalidated;
     $('#cfgSyms').innerHTML = App.symbols.length ? App.symbols.map(x => `<label class="c"><input type="checkbox" data-s="${esc(x.symbol)}" ${S.selected.includes(x.symbol) ? 'checked' : ''}> ${esc(x.name)} <span class="mute">${esc(x.symbol)}</span></label>`).join('') : '<span class="mute">Connect to discover instruments.</span>';
   },
   renderAll() {
@@ -364,6 +370,7 @@ const UI = {
     if (this.tab === 'scan') this.scan();
     if (this.tab === 'strat') this.strategies();
     if (this.tab === 'stats') Lab.sigStats();
+    if (this.tab === 'risk') Risk.render();
     if (this.tab === 'set') { const s = $('#xSym').value, x = Store.d[s]; $('#xInfo').textContent = x ? `${x.T.length.toLocaleString()} ticks in memory, ${ts(x.T[0])} → ${ts(x.T[x.T.length - 1])}` : ''; }
   },
   periodic() { if (this.tab === 'dash') this.dash(); if (this.tab === 'scan') this.scan(); },
@@ -458,7 +465,9 @@ const Lv = {
     }
     this.maps[sym] = merged; return merged;
   },
-  alert(key, ttl, title, body) {
+  alert(key, ttl, title, body, type) {
+    if (!S.notify.lvl || !S.notify[type]) return;
+    const sym = key.split('|')[0]; if (S.alertSyms && !S.alertSyms.includes(sym)) return;
     const now = Date.now(); if (this.alerted[key] && now - this.alerted[key] < ttl * 1000) return;
     this.alerted[key] = now; notify('lvl', title, body + ' · level alert, not a validated signal');
   },
@@ -472,19 +481,19 @@ const Lv = {
         const R = map.find(L => L.price > q), Sp = [...map].reverse().find(L => L.price <= q);
         const st = this.status[s] = { r: R, s: Sp, squeeze: null };
         for (const L of map) if ((L.tfs.length > 1 || L.tfs.includes('H4')) && Math.abs(q - L.price) <= L.tol)
-          this.alert(`${s}|near|${L.price.toFixed(3)}`, 7200, `${nm} on a key level`, `Price ${q} is at a ${L.touches}-wick level ${fmt(L.price, 2)} (${L.tfs.join('/')})`);
+          this.alert(`${s}|near|${L.price.toFixed(3)}`, 7200, `${nm} on a key level`, `Price ${q} is at a ${L.touches}-wick level ${fmt(L.price, 2)} (${L.tfs.join('/')})`, 'lvNear');
         const c = await this.candles(s, 1800, 1, 60); if (c.length < 140) continue;
         const i = c.length - 2, cl = c[i], pv = c[i - 1]; // last CLOSED M30 candle
         for (const L of map) if (pv.close <= L.price && cl.close > L.price && cl.open < cl.close)
-          this.alert(`${s}|brk|${cl.time}|${L.price.toFixed(3)}`, 86400, `${nm}: M30 body close above level`, `Closed ${cl.close} above ${fmt(L.price, 2)} (${L.touches} wicks, ${L.tfs.join('/')})`);
+          this.alert(`${s}|brk|${cl.time}|${L.price.toFixed(3)}`, 86400, `${nm}: M30 body close above level`, `Closed ${cl.close} above ${fmt(L.price, 2)} (${L.touches} wicks, ${L.tfs.join('/')})`, 'lvBreak');
         for (const T of Core.trendLines(c, Object.assign({ to: i }, this.opt()))) if (T.type === 'R' && pv.close <= T.at(i - 1) && cl.close > T.at(i) + T.tol)
-          this.alert(`${s}|tl|${cl.time}`, 86400, `${nm}: M30 close above ${T.slope} trendline`, `${T.touches}-wick line broken at ${fmt(T.at(i), 2)}`);
+          this.alert(`${s}|tl|${cl.time}`, 86400, `${nm}: M30 close above ${T.slope} trendline`, `${T.touches}-wick line broken at ${fmt(T.at(i), 2)}`, 'lvBreak');
         const sq = Core.squeezeAt(c, i), sqPrev = Core.squeezeAt(c, i - 1);
         st.squeeze = sq && sq.ok ? sq : null;
-        if (sq && sq.ok) this.alert(`${s}|sq|${Math.floor(cl.time / 10800)}`, 10800, `${nm} consolidating`, `M30 range ${fmt(sq.lo, 2)}–${fmt(sq.hi, 2)}, volatility down to ${Math.round(sq.contraction * 100)}% of normal`);
+        if (sq && sq.ok) this.alert(`${s}|sq|${Math.floor(cl.time / 10800)}`, 10800, `${nm} consolidating`, `M30 range ${fmt(sq.lo, 2)}–${fmt(sq.hi, 2)}, volatility down to ${Math.round(sq.contraction * 100)}% of normal`, 'lvSq');
         const kind = App.info(s).kind;
         if (sqPrev && sqPrev.ok && (kind === 'boom' ? cl.close < sqPrev.lo : cl.close > sqPrev.hi))
-          this.alert(`${s}|sqb|${cl.time}`, 86400, `${nm}: breakout from consolidation`, `M30 closed ${cl.close} ${kind === 'boom' ? 'below' : 'above'} the box ${fmt(kind === 'boom' ? sqPrev.lo : sqPrev.hi, 2)}`);
+          this.alert(`${s}|sqb|${cl.time}`, 86400, `${nm}: breakout from consolidation`, `M30 closed ${cl.close} ${kind === 'boom' ? 'below' : 'above'} the box ${fmt(kind === 'boom' ? sqPrev.lo : sqPrev.hi, 2)}`, 'lvSq');
       }
     } catch (e) { log('Levels: ' + e.message); }
     this.busy = false;
@@ -514,6 +523,266 @@ const Lv = {
   }
 };
 setInterval(() => Lv.scan(), 60000); setTimeout(() => Lv.scan(), 15000);
+
+// ---------------- trade plan from levels + journal ----------------
+// Buy the drift on Crash at support, sell the drift on Boom at resistance.
+// Two setups per market: a dip/rally into a level that closes back on the right
+// side, and a breakout (M30 body close through the next level). Graded by confluence.
+const Plan = {
+  journal: load('journal', []),
+  async build(sym) {
+    const kind = App.info(sym).kind, d = kind === 'boom' ? -1 : 1, x = Store.get(sym), q = x.P[x.P.length - 1];
+    if (q == null) return null;
+    const map = await Lv.map(sym), m30 = await Lv.candles(sym, 1800, 1, 60), h4 = await Lv.candles(sym, 14400, 1, 600);
+    if (m30.length < 140 || !map.length) return { kind, q, none: 'Not enough candle history or levels yet.' };
+    const i = m30.length - 2, a = Core.typicalAtr(m30, i + 1);
+    const hc = h4.slice(0, -1).map(c => c.close), e20 = Core.ema(hc, 20), e50 = Core.ema(hc, 50), n = hc.length - 1;
+    const h4dir = n > 60 ? (e20[n] > e50[n] && e20[n] > e20[n - 5] ? 1 : e20[n] < e50[n] && e20[n] < e20[n - 5] ? -1 : 0) : 0;
+    const lines = Core.trendLines(m30, Object.assign({ to: i + 1 }, Lv.opt())), sq = Core.squeezeAt(m30, i);
+    const below = map.filter(L => L.price < q).reverse(), above = map.filter(L => L.price > q);
+    const zone = d > 0 ? below : above, wall = d > 0 ? above : below; // where we enter vs where we take profit
+    const st = Signals.st[sym], spike = st && st.thr ? Core.spikeStudy(x.P.slice(-50000), null, kind).magnitude : null;
+    const conf = (L, extra) => {
+      const pts = [];
+      if (L.touches >= 5) pts.push(`${L.touches} wicks`);
+      if (L.tfs.length > 1 || L.tfs.includes('H4')) pts.push(L.tfs.join('/') + ' level');
+      if (h4dir === d) pts.push('H4 trend with you');
+      if (lines.some(T => Math.abs(T.at(i) - L.price) <= 2 * L.tol)) pts.push('trendline meets level');
+      return pts.concat(extra || []);
+    };
+    const grade = (pts, rr) => { const n = pts.length + (rr >= 1.5 ? 1 : 0); let g = n >= 5 ? 'A+' : n === 4 ? 'A' : n === 3 ? 'B+' : n === 2 ? 'B' : 'C'; if (rr < 0.5) g = 'C'; else if (rr < 1 && ['A+', 'A', 'B+'].includes(g)) g = 'B'; return g; };
+    const beyond = (list, from) => list.filter(L => (L.price - from) * d >= a); // targets at least 1 ATR away
+    const setups = [];
+    const L1 = zone[0], T1 = L1 ? beyond(wall, L1.price)[0] : wall[0], B1 = wall[0], B2 = B1 ? beyond(wall, B1.price)[0] : null;
+    if (L1 && T1) {
+      const entry = L1.price, exit = L1.price - d * (L1.tol + 0.5 * a), tp = T1.price - d * T1.tol, rr = Math.abs(tp - entry) / Math.abs(entry - exit), pts = conf(L1);
+      const T2 = beyond(wall, T1.price)[0];
+      setups.push({ type: d > 0 ? 'Dip buy at support' : 'Rally sell at resistance', dir: d, entry, tp, tp2: T2 && T2.price - d * T2.tol, exit, rr, pts, grade: grade(pts, rr), level: L1,
+        trigger: `Wait for price to reach ${fmt(entry, 2)}, then an M30 candle to close back ${d > 0 ? 'above' : 'below'} it.`,
+        out: `Get out if an M30 body closes ${d > 0 ? 'below' : 'above'} ${fmt(exit, 2)}.`,
+        live: Math.abs(q - entry) <= L1.tol * 2 ? 'Price is in the zone now' : `${fmt(Math.abs(q - entry), 2)} pts away` });
+    }
+    if (B1 && B2) {
+      const entry = B1.price, exit = B1.price - d * (B1.tol + 0.5 * a), tp = B2.price - d * B2.tol, rr = Math.abs(tp - entry) / Math.abs(entry - exit);
+      const pts = conf(B1, sq && sq.ok ? ['coming out of a squeeze'] : []);
+      const cl = m30[i], fired = d > 0 ? cl.close > B1.price && m30[i - 1].close <= B1.price : cl.close < B1.price && m30[i - 1].close >= B1.price;
+      setups.push({ type: d > 0 ? 'Breakout buy' : 'Breakdown sell', dir: d, entry, tp, tp2: null, exit, rr, pts, grade: grade(pts, rr), level: B1,
+        trigger: `Wait for an M30 body to close ${d > 0 ? 'above' : 'below'} ${fmt(B1.price, 2)}; enter on the close or the retest.`,
+        out: `Get out if an M30 body closes back ${d > 0 ? 'below' : 'above'} ${fmt(exit, 2)}.`,
+        live: fired ? 'TRIGGERED on the last M30 close' : `${fmt(Math.abs(q - B1.price), 2)} pts to the level` });
+    }
+    return { kind, q, h4dir, setups, spike, sq: sq && sq.ok };
+  },
+  async render(sym) {
+    const el = $('#mPlan'); if (!el) return;
+    let p; try { p = await this.build(sym); } catch (e) { el.innerHTML = `<span class="mute">${esc(e.message)}</span>`; return; }
+    if ($('#mSym').value !== sym) return;
+    if (!p) { el.innerHTML = '<span class="mute">Waiting for prices…</span>'; return; }
+    if (p.none) { el.innerHTML = `<span class="mute">${esc(p.none)}</span>`; return; }
+    const rk = load('risk', {}), bal = +rk.rBal || 0, pctR = +rk.rPct || 2, pv = +rk.rPv || 1, min = +rk.rMin || 0.2, step = +rk.rStep || 0.01;
+    const spikeDist = p.spike ? p.spike.median : null;
+    el.innerHTML = `<p class="mute">H4 trend: <b>${p.h4dir > 0 ? 'up' : p.h4dir < 0 ? 'down' : 'flat'}</b>${p.sq ? ' · M30 is in a squeeze' : ''}. ${p.kind === 'crash' ? 'Buying the drift' : 'Selling the drift'}. These are plans from your levels, not validated signals.</p>` +
+      p.setups.map((u, k) => {
+        const good = ['A+', 'A', 'B+'].includes(u.grade), riskPts = Math.max(Math.abs(u.entry - u.exit), spikeDist || 0);
+        const lot = bal > 0 ? Risk.lot(bal, pctR, riskPts, pv, min, step) : null;
+        return `<div class="card" style="${good ? '' : 'opacity:.6'}"><div class="row" style="justify-content:space-between;margin:0"><b>${esc(u.type)}</b><span class="chip ${good ? 'g-Strong' : 'g-Invalid'}">${u.grade}${good ? '' : ' · no trade'}</span></div>
+        <div class="grid" style="margin:8px 0">${[['Entry', fmt(u.entry, 2)], ['Take profit', fmt(u.tp, 2) + ` (${fmt(Math.abs(u.tp - u.entry), 2)} pts)`], ['Get out', fmt(u.exit, 2) + ` (${fmt(Math.abs(u.entry - u.exit), 2)} pts)`], ['Reward : risk', fmt(u.rr, 2)]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:17px">${v}</div></div>`).join('')}</div>
+        <p style="margin:4px 0">${esc(u.trigger)}<br>${esc(u.out)}${u.tp2 ? `<br>Second target ${fmt(u.tp2, 2)}.` : ''}</p>
+        <p class="mute" style="margin:4px 0">Why: ${u.pts.length ? esc(u.pts.join(' · ')) : 'no confluence'} · <b>${esc(u.live)}</b></p>
+        ${lot ? `<p class="mute" style="margin:4px 0">Lot at ${pctR}% of $${fmt(bal, 0)}: <b>${lot.ok ? lot.lot : 'below minimum — skip'}</b>${spikeDist ? ` (sized for a ${fmt(spikeDist, 1)}-pt spike)` : ''}</p>` : '<p class="mute" style="margin:4px 0">Set your balance in the Risk tab to see a lot size.</p>'}
+        <button data-track="${k}">Track this plan</button></div>`;
+      }).join('');
+    el.querySelectorAll('button[data-track]').forEach(b => (b.onclick = () => { const u = p.setups[+b.dataset.track]; this.track(sym, u); b.textContent = 'Tracking ✓'; b.disabled = true; }));
+    this.renderJournal();
+  },
+  track(sym, u) {
+    this.journal.unshift({ id: Date.now(), sym, type: u.type, grade: u.grade, dir: u.dir, entry: u.entry, tp: u.tp, exit: u.exit, tol: u.level.tol, state: 'waiting', t: Date.now() / 1000 });
+    save('journal', this.journal.slice(0, 500)); this.renderJournal();
+  },
+  // Follows each tracked plan on live ticks: filled when price reaches the entry,
+  // win at the take-profit, loss when price passes the get-out level, expired after 24h unfilled.
+  onTick(sym, q, e) {
+    let ch = false;
+    for (const j of this.journal) {
+      if (j.sym !== sym || j.state === 'won' || j.state === 'lost' || j.state === 'expired') continue;
+      const mv = (q - j.entry) * j.dir;
+      if (j.state === 'waiting') {
+        if (Math.abs(q - j.entry) <= j.tol || (j.type.startsWith('Break') && mv >= 0)) { j.state = 'open'; j.openT = e; ch = true; }
+        else if (e - j.t > 86400) { j.state = 'expired'; ch = true; }
+      } else if (j.state === 'open') {
+        if ((q - j.tp) * j.dir >= 0) { j.state = 'won'; j.pnl = Math.abs(j.tp - j.entry); j.endT = e; ch = true; notify('lvl', `Plan hit target: ${App.info(sym).name}`, `${j.type} (${j.grade}) +${fmt(j.pnl, 2)} pts`); }
+        else if ((q - j.exit) * j.dir <= 0) { j.state = 'lost'; j.pnl = (q - j.entry) * j.dir; j.endT = e; ch = true; notify('lvl', `Plan stopped out: ${App.info(sym).name}`, `${j.type} (${j.grade}) ${fmt(j.pnl, 2)} pts`); }
+      }
+    }
+    if (ch) { save('journal', this.journal.slice(0, 500)); this.renderJournal(); }
+  },
+  renderJournal() {
+    const el = $('#mJournal'); if (!el) return;
+    const done = this.journal.filter(j => j.state === 'won' || j.state === 'lost');
+    const by = {}; for (const j of done) (by[j.grade] ||= []).push(j);
+    const stats = Object.entries(by).sort().map(([g, a]) => { const w = a.filter(j => j.state === 'won').length; return `<tr><td>${esc(g)}</td><td>${a.length}</td><td>${pct(w / a.length)}</td><td>${fmt(a.reduce((s, j) => s + j.pnl, 0), 2)} pts</td></tr>`; }).join('');
+    el.innerHTML = (stats ? `<table class="stack"><thead><tr><th>Grade</th><th>Plans closed</th><th>Won</th><th>Net</th></tr></thead><tbody>${stats}</tbody></table>` : '<p class="mute">Tap "Track this plan" on a setup and the app follows it on live prices, so you build a record of which grades actually pay.</p>') +
+      (this.journal.length ? `<table class="stack"><thead><tr><th>Started</th><th>Market</th><th>Setup</th><th>Grade</th><th>Status</th></tr></thead><tbody>${this.journal.slice(0, 15).map(j => `<tr><td>${ts(j.t)}</td><td>${esc(App.info(j.sym).name)}</td><td>${esc(j.type)}</td><td>${esc(j.grade)}</td><td class="${j.state === 'won' ? 'up' : j.state === 'lost' ? 'dn' : ''}">${esc(j.state)}${j.pnl != null ? ' ' + fmt(j.pnl, 2) : ''}</td></tr>`).join('')}</tbody></table>` : '');
+  }
+};
+
+// ---------------- review my past trades against the levels of the time ----------------
+// Input: CSV with close_time (MT5 server time = UTC), symbol name, side, lots, open, close, profit.
+// For each trade: estimate the open time from Deriv M1 candles (latest minute before the
+// close that traded through the open price), rebuild H4/H1/M30 wick levels, trendlines
+// and H4 trend from candles that had CLOSED before that moment, then classify the entry.
+const Review = {
+  parse(text) {
+    const out = [];
+    for (const line of text.split(/\r?\n/)) {
+      const f = line.split(',').map(x => x.trim()); if (f.length < 7 || !/^\d{4}[.\-]\d\d[.\-]\d\d/.test(f[0])) continue;
+      const t = Date.parse(f[0].replace(/\./g, '-').replace(' ', 'T') + 'Z') / 1000;
+      const side = /sell/i.test(f[2]) ? -1 : 1, lots = +f[3], open = +f[4], close = +f[5], pnl = +f[6];
+      if (isFinite(t) && isFinite(open) && isFinite(close)) out.push({ t, name: f[1], dir: side, lots, open, close, pnl, pts: (close - open) * side });
+    }
+    return out;
+  },
+  sym(name) {
+    const n = name.toLowerCase().replace(/\s*index\s*/, '').trim();
+    const hit = App.symbols.find(x => x.name.toLowerCase().replace(/\s*index\s*/, '').trim() === n);
+    return hit ? hit.symbol : null;
+  },
+  async candlesBefore(sym, gran, endT, count) {
+    const r = await D.send({ ticks_history: sym, end: String(endT), count, style: 'candles', granularity: gran });
+    return (r.candles || []).map(x => ({ time: +x.epoch, open: +x.open, high: +x.high, low: +x.low, close: +x.close }));
+  },
+  merge(list) {
+    list.sort((a, b) => a.price - b.price); const m = [];
+    for (const L of list) { const p = m[m.length - 1]; if (p && L.price - p.price <= Math.max(p.tol, L.tol)) { p.price = (p.price * p.touches + L.price * L.touches) / (p.touches + L.touches); p.touches += L.touches; if (!p.tfs.includes(L.tf)) p.tfs.push(L.tf); p.tol = Math.max(p.tol, L.tol); } else m.push({ price: L.price, touches: L.touches, tfs: [L.tf], tol: L.tol }); }
+    return m;
+  },
+  async run() {
+    const f = $('#rvFile').files[0], txt = f ? await f.text() : $('#rvText').value;
+    const trades = this.parse(txt || ''); const el = $('#rvOut'), btn = $('#rvRun');
+    if (!trades.length) { el.innerHTML = '<div class="warn">No trades found. Use the CSV columns: close_time, symbol, side, lots, open_price, close_price, profit.</div>'; return; }
+    if (D.status !== 'online') { el.innerHTML = '<div class="warn">Connect to Deriv first.</div>'; return; }
+    btn.disabled = true; const big = {}, res = [];
+    try {
+      // one long candle pull per market and timeframe, then slice per trade (closed candles only)
+      for (const tr of trades) { tr.sym = this.sym(tr.name); if (!tr.sym) continue; const b = big[tr.sym] ||= { last: 0 }; b.last = Math.max(b.last, tr.t); }
+      for (const sym in big) for (const g of [14400, 3600, 1800]) { btn.textContent = `Loading ${sym} history…`; big[sym][g] = await this.candlesBefore(sym, g, big[sym].last + 3600, 1000); }
+      let k = 0;
+      for (const tr of trades) {
+        btn.textContent = `Checking trade ${++k} of ${trades.length}…`;
+        if (!tr.sym) { res.push(Object.assign(tr, { type: 'Unknown market' })); continue; }
+        let openT = null, end = tr.t;
+        for (let pg = 0; pg < 3 && openT == null; pg++) { // look back up to 24 hours
+          const m1 = await this.candlesBefore(tr.sym, 60, end, 480); if (!m1.length) break;
+          for (let i = m1.length - (pg ? 1 : 2); i >= 0; i--) if (m1[i].low <= tr.open && m1[i].high >= tr.open) { openT = m1[i].time; break; }
+          end = m1[0].time - 1;
+        }
+        if (openT == null) { res.push(Object.assign(tr, { type: 'Open time not found' })); continue; }
+        const lv = [];
+        let m30 = [], h4 = [];
+        for (const [g, nm] of [[14400, 'H4'], [3600, 'H1'], [1800, 'M30']]) {
+          const c = big[tr.sym][g].filter(x => x.time + g <= openT); if (g === 1800) m30 = c; if (g === 14400) h4 = c;
+          if (c.length >= 60) for (const L of Core.horizontalLevels(c.slice(-400), Lv.opt())) lv.push(Object.assign(L, { tf: nm }));
+        }
+        const map = this.merge(lv), a = m30.length > 30 ? Core.typicalAtr(m30) : NaN, d = tr.dir;
+        const near = map.filter(L => Math.abs(tr.open - L.price) <= L.tol * 1.5).sort((x, y) => y.touches - x.touches)[0];
+        const below = map.filter(L => (tr.open - L.price) * d > L.tol * 1.5).sort((x, y) => Math.abs(tr.open - x.price) - Math.abs(tr.open - y.price))[0];
+        const hc = h4.map(c => c.close), e20 = Core.ema(hc, 20), e50 = Core.ema(hc, 50), n = hc.length - 1;
+        const h4dir = n > 60 ? (e20[n] > e50[n] && e20[n] > e20[n - 5] ? 1 : e20[n] < e50[n] && e20[n] < e20[n - 5] ? -1 : 0) : 0;
+        const lines = m30.length > 150 ? Core.trendLines(m30, Lv.opt()) : [];
+        const lastC = m30[m30.length - 1], prevC = m30[m30.length - 2];
+        const brk = lastC && prevC && map.find(L => (prevC.close - L.price) * d <= 0 && (lastC.close - L.price) * d > 0);
+        let type = near ? ((tr.open - near.price) * d >= 0 ? (d > 0 ? 'At support' : 'At resistance') : (d > 0 ? 'Right under resistance' : 'Right over support')) : brk ? 'After an M30 breakout close' : 'Mid-air (no level nearby)';
+        const L = near || brk;
+        const pts = [];
+        if (L && L.touches >= 5) pts.push('5+ wicks'); if (L && (L.tfs.length > 1 || L.tfs.includes('H4'))) pts.push('higher-TF level');
+        if (h4dir === d) pts.push('H4 with you'); if (L && lines.some(T => Math.abs(T.at(m30.length - 1) - L.price) <= 2 * L.tol)) pts.push('trendline');
+        const grade = !L || /under|over/.test(type) ? 'C' : pts.length >= 4 ? 'A+' : pts.length === 3 ? 'A' : pts.length === 2 ? 'B+' : 'B';
+        res.push(Object.assign(tr, { openT, type, grade, h4dir, pts, distAtr: below && a ? Math.abs(tr.open - below.price) / a : NaN }));
+      }
+    } catch (e) { el.innerHTML = `<div class="warn">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = 'Review my trades'; return; }
+    btn.disabled = false; btn.textContent = 'Review my trades';
+    this.last = res; this.render(res);
+  },
+  render(res) {
+    const ok = res.filter(r => r.grade), group = (key, label) => {
+      const by = {}; for (const r of ok) (by[r[key]] ||= []).push(r);
+      return `<h3>${label}</h3><table class="stack"><thead><tr><th>${label}</th><th>Trades</th><th>Won</th><th>Net $</th><th>Avg lots</th></tr></thead><tbody>${Object.entries(by).sort((x, y) => y[1].length - x[1].length).map(([k, a]) => `<tr><td>${esc(k)}</td><td>${a.length}${a.length < 20 ? ' <span class="mute">(small)</span>' : ''}</td><td>${pct(a.filter(r => r.pnl > 0).length / a.length)}</td><td class="${a.reduce((s, r) => s + r.pnl, 0) >= 0 ? 'up' : 'dn'}">${fmt(a.reduce((s, r) => s + r.pnl, 0), 2)}</td><td>${fmt(a.reduce((s, r) => s + r.lots, 0) / a.length, 1)}</td></tr>`).join('')}</tbody></table>`;
+    };
+    const h4 = r => r.h4dir === r.dir ? 'With the H4 trend' : r.h4dir === -r.dir ? 'Against the H4 trend' : 'H4 flat';
+    ok.forEach(r => (r.h4label = h4(r)));
+    const skipped = res.length - ok.length;
+    $('#rvOut').innerHTML = `<div class="card"><p><b>${ok.length} trades checked</b>${skipped ? `, ${skipped} skipped (market or open time not found)` : ''}. Open times are estimated from Deriv's 1-minute candles, and levels use only candles that had closed before each entry.</p>
+      ${group('type', 'Where you entered')}${group('grade', 'Setup grade at entry')}${group('h4label', 'H4 trend')}
+      <h3>Every trade</h3><table class="stack"><thead><tr><th>Opened (UTC)</th><th>Market</th><th>Lots</th><th>Entry</th><th>Grade</th><th>Why</th><th>Result</th></tr></thead><tbody>${ok.slice().reverse().map(r => `<tr><td>${ts(r.openT)}</td><td>${esc(r.name)}</td><td>${r.lots}</td><td>${esc(r.type)}</td><td>${r.grade}</td><td>${esc(r.pts.join(', ') || '–')}</td><td class="${r.pnl > 0 ? 'up' : 'dn'}">${fmt(r.pnl, 2)} (${fmt(r.pts, 1)} pts)</td></tr>`).join('')}</tbody></table>
+      <button id="rvCsv">Export review CSV</button></div>`;
+    $('#rvCsv').onclick = () => exportCsv('trade-review.csv', ['opened_utc', 'closed_utc', 'market', 'side', 'lots', 'open', 'close', 'profit', 'points', 'entry_type', 'grade', 'confluence', 'h4'], ok.map(r => [new Date(r.openT * 1000).toISOString(), new Date(r.t * 1000).toISOString(), r.name, r.dir > 0 ? 'buy' : 'sell', r.lots, r.open, r.close, r.pnl, +r.pts.toFixed(3), r.type, r.grade, r.pts.join('; '), r.h4label]));
+  }
+};
+
+// ---------------- risk: lot size, compounding, daily stop ----------------
+const Risk = {
+  ids: ['rBal', 'rPct', 'rStop', 'rTp', 'rPv', 'rMin', 'rStep', 'rWin', 'dLoss', 'dWin'],
+  bind() {
+    const saved = load('risk', {});
+    for (const id of this.ids) { if (saved[id] != null) $('#' + id).value = saved[id]; $('#' + id).addEventListener('input', () => { this.save(); this.render(); }); }
+    $('#rSym').onchange = () => { $('#rStop').value = ''; this.render(); };
+    $('#dAdd').onclick = () => { const v = +$('#dAmt').value; if (!isFinite(v) || !v) return; const d = this.day(); d.trades.push({ t: Date.now(), v }); save('day', d); $('#dAmt').value = ''; this.render(); };
+    $('#dReset').onclick = () => { save('day', { date: new Date().toDateString(), start: +$('#rBal').value || 0, trades: [] }); this.render(); };
+  },
+  save() { const o = {}; for (const id of this.ids) o[id] = $('#' + id).value; save('risk', o); },
+  day() { let d = load('day', null); if (!d || d.date !== new Date().toDateString()) { d = { date: new Date().toDateString(), start: +$('#rBal').value || 0, trades: [] }; save('day', d); } return d; },
+  lot(bal, pct, dist, pv, min, step) { const raw = bal * pct / 100 / (dist * pv); const l = Math.floor(raw / step + 1e-9) * step; return { raw, lot: +l.toFixed(4), ok: l >= min }; },
+  // Monte Carlo of N trades: each trade wins `tp` or loses `dist` points at the lot sized from the current balance.
+  sim(bal, pct, dist, tp, pv, min, step, w, N, allIn) {
+    let seed = 99; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const ends = []; let ruined = 0, doubled = 0;
+    for (let r = 0; r < 2000; r++) {
+      let b = bal;
+      for (let k = 0; k < N; k++) {
+        const L = allIn ? Math.floor(b / (dist * pv) / step) * step : this.lot(b, pct, dist, pv, min, step).lot;
+        if (L < min) { ruined++; b = Math.min(b, 0); break; }
+        b += rnd() < w ? L * tp * pv : -Math.min(b, L * dist * pv);
+        if (b <= 0.01) { ruined++; b = 0; break; }
+      }
+      ends.push(b); if (b >= 2 * bal) doubled++;
+    }
+    return { median: Core.median(ends), ruined: ruined / 2000, doubled: doubled / 2000 };
+  },
+  render() {
+    if (!$('#rSym').value) return;
+    const s = $('#rSym').value, x = Store.d[s], kind = App.info(s).kind;
+    let spike = null;
+    if (x && x.P.length > 5000) { const st = Core.spikeStudy(x.P.slice(-100000), null, kind); if (!st.insufficient) spike = st; }
+    if (spike && !$('#rStop').value) $('#rStop').value = +spike.magnitude.median.toFixed(2);
+    $('#rSpike').textContent = spike ? `${App.info(s).name}: median spike ${fmt(spike.magnitude.median, 2)} pts, 1 in 10 spikes is bigger than ${fmt(spike.magnitude.p90, 2)} pts. A spike jumps straight past a normal stop, so size for the spike, not the stop.` : 'Collect ticks for this market to get its spike sizes.';
+    const v = id => +$('#' + id).value, bal = v('rBal'), pct = v('rPct'), dist = v('rStop'), tp = v('rTp'), pv = v('rPv') || 1, min = v('rMin') || 0.01, step = v('rStep') || 0.01, w = Math.min(0.999, Math.max(0, v('rWin') / 100));
+    if (!(bal > 0 && pct > 0 && dist > 0 && tp > 0)) { $('#rOut').innerHTML = '<div class="warn">Fill in balance, risk %, stop distance and target.</div>'; this.dayRender(); return; }
+    const L = this.lot(bal, pct, dist, pv, min, step), be = dist / (tp + dist), allInLot = Math.floor(bal / (dist * pv) / step) * step;
+    const ladder = []; let b = bal; if (L.ok) for (let k = 0; k <= 40; k += 5) { if (k) for (let j = 0; j < 5; j++) b += this.lot(b, pct, dist, pv, min, step).lot * tp * pv; ladder.push([k, b, this.lot(b, pct, dist, pv, min, step).lot]); }
+    const minBal = min * dist * pv / (pct / 100);
+    const safe = this.sim(bal, pct, dist, tp, pv, min, step, w, 40, false), yolo = this.sim(bal, pct, dist, tp, pv, min, step, w, 40, true);
+    const all40 = w ** 40;
+    $('#rOut').innerHTML = (L.ok ? `<div class="go">Use ${L.lot} lot. If a spike hits, you lose about $${fmt(L.lot * dist * pv, 2)} (${pct}% of $${fmt(bal, 2)}).</div>` : `<div class="stop">Too small to trade this safely: ${pct}% risk allows ${fmt(L.raw, 3)} lot, but the minimum is ${min}. Lower the stop distance, raise the risk a little, or don't take this trade.</div>`) +
+      `<div class="card"><div class="grid">${[['Lot at ' + pct + '% risk', L.ok ? L.lot : '—'], ['Win per trade', '$' + fmt(L.lot * tp * pv, 2)], ['Loss per spike', '$' + fmt(L.lot * dist * pv, 2)], ['Break-even win rate', (be * 100).toFixed(1) + '%'], ['"All in" lot', allInLot.toFixed(2)]].map(([l, q]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:19px">${q}</div></div>`).join('')}</div>
+      <p class="mute">With a ${tp}-point target and a ${dist}-point spike risk you need to win more than ${(be * 100).toFixed(1)}% of trades just to break even. Your ${(w * 100).toFixed(1)}% is ${w > be ? '<b class="up">above</b>' : '<b class="dn">below</b>'} that.</p></div>
+      <div class="card"><h3 style="margin-top:0">Compounding the safe way</h3><p class="mute">After every win the lot is recalculated from the new balance, so it grows as the account grows. If every trade won:</p>
+      ${L.ok ? `<table class="stack"><thead><tr><th>After wins</th><th>Balance</th><th>Next lot</th></tr></thead><tbody>${ladder.map(([k, bb, l]) => `<tr><td>${k}</td><td>$${fmt(bb, 2)}</td><td>${l.toFixed(2)}</td></tr>`).join('')}</tbody></table>` : `<p><b>At ${pct}% risk you need at least $${fmt(minBal, 2)} to open the minimum ${min} lot on this market.</b></p>`}</div>
+      <div class="card"><h3 style="margin-top:0">40 trades: ${pct}% risk vs all in</h3>
+      <p>At a ${(w * 100).toFixed(0)}% win rate, the chance of winning all 40 trades in a row is <b>${(all40 * 100).toFixed(all40 < 0.01 ? 2 : 1)}%</b>. Going all in needs every single one to win.</p>
+      <table class="stack"><thead><tr><th>2,000 simulated runs</th><th>Blown or stuck below min lot</th><th>Doubled or better</th><th>Typical end balance</th></tr></thead><tbody>
+      ${L.ok ? `<tr><td>${pct}% risk, compounding</td><td>${(safe.ruined * 100).toFixed(1)}%</td><td>${(safe.doubled * 100).toFixed(1)}%</td><td>$${fmt(safe.median, 2)}</td></tr>` : `<tr><td>${pct}% risk, compounding</td><td colspan="3" class="mute">Balance too small for the minimum lot at this risk</td></tr>`}
+      <tr><td>All in, compounding</td><td class="dn">${(yolo.ruined * 100).toFixed(1)}%</td><td>${(yolo.doubled * 100).toFixed(1)}%</td><td>$${fmt(yolo.median, 2)}</td></tr></tbody></table>
+      <p class="mute">Uses your win rate, target and spike size above. It's maths on your inputs, not a promise about the market.</p></div>`;
+    this.dayRender();
+  },
+  dayRender() {
+    const d = this.day(), start = d.start || +$('#rBal').value || 0, pnl = d.trades.reduce((a, t) => a + t.v, 0);
+    const lossCap = start * (+$('#dLoss').value || 0) / 100, winCap = start * (+$('#dWin').value || 0) / 100;
+    const done = lossCap > 0 && -pnl >= lossCap ? 'loss' : winCap > 0 && pnl >= winCap ? 'win' : '';
+    $('#dOut').innerHTML = (done === 'loss' ? `<div class="stop">STOP. Daily loss limit hit (−$${fmt(-pnl, 2)}). Close MT5. No new deposit today.</div>` : done === 'win' ? `<div class="go">Target hit (+$${fmt(pnl, 2)}). Withdraw the profit and stop for today.</div>` : '') +
+      `<div class="grid">${[['Started with', '$' + fmt(start, 2)], ['Today', (pnl >= 0 ? '+$' : '−$') + fmt(Math.abs(pnl), 2)], ['Loss left before stop', '$' + fmt(Math.max(0, lossCap + pnl), 2)], ['Trades', d.trades.length]].map(([l, q]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:19px">${q}</div></div>`).join('')}</div>`;
+  }
+};
 
 // ---------------- charts ----------------
 const Chart = {
@@ -562,6 +831,7 @@ const Chart = {
         const near = map.filter(L => L.price > last).slice(0, 4).concat(map.filter(L => L.price <= last).slice(-4));
         for (const L of near) this.main.createPriceLine({ price: L.price, color: L.price > last ? '#ff5c6c' : '#2ecc8f', lineWidth: L.tfs.length > 1 ? 2 : 1, lineStyle: 2, title: `${L.touches}w ${L.tfs.join('/')}` });
         const lst = map.filter(L => L.price > last).slice(0, 6).reverse().concat(map.filter(L => L.price <= last).slice(-6).reverse());
+        Plan.render(s);
         $('#mLevels').innerHTML = lst.length ? `<table class="stack"><thead><tr><th>Level</th><th>Type</th><th>Wicks</th><th>Timeframes</th><th>Distance</th></tr></thead><tbody>${lst.map(L => `<tr><td>${fmt(L.price, 2)}</td><td class="${L.price > last ? 'dn' : 'up'}">${L.price > last ? 'Resistance' : 'Support'}</td><td>${L.touches}</td><td>${esc(L.tfs.join(' / '))}</td><td>${L.price > last ? '+' : ''}${fmt(L.price - last, 2)} pts</td></tr>`).join('')}</tbody></table>` : '<span class="mute">No levels with enough wick touches yet.</span>';
       }
     }
@@ -732,6 +1002,6 @@ function exportCsv(name, head, rows) {
   } catch { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast('Copied CSV to clipboard')); }
 }
 
-window.CBL = { App, Store, D, Core, Signals }; // for debugging in the console
+window.CBL = { App, Store, D, Core, Signals, Review, Plan, Lv, Risk }; // for debugging in the console
 App.init();
 }

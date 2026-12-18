@@ -30,6 +30,7 @@ h2{font-size:22px;margin:4px 0 10px;line-height:1.15}h3{font-size:16px;margin:16
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .kpi .l{font-size:13px;color:var(--mute)}.kpi .big{font-size:22px;font-weight:700}
+.stop{background:#3a1218;border:1px solid #7a2430;color:#ffb3bd;border-radius:12px;padding:14px;font-size:17px;font-weight:700;margin-bottom:12px}.go{background:#10301f;border:1px solid #1f6a43;color:#9ff0c6;border-radius:12px;padding:14px;font-size:17px;font-weight:700;margin-bottom:12px}
 .mute{color:var(--mute);font-size:13px}.up{color:var(--up)}.dn{color:var(--dn)}.acc{color:var(--acc)}
 .warn{background:#2a2310;border:1px solid #5a4a14;color:#f3dc8a;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -89,6 +90,10 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
   </div>
   <div class="card" style="padding:6px"><div id="chart"></div><div id="rsi"></div></div>
   <div class="mute" id="mInfo"></div>
+  <h3>Trade plan</h3>
+  <div id="mPlan"><span class="mute">Pick a candle timeframe above to build the plan.</span></div>
+  <h3>Plan journal</h3>
+  <div class="card" id="mJournal"></div>
   <h3>Level map</h3>
   <p class="mute">Prices where wicks on H4, H1 and M30 bunched up, nearest first. Thicker chart lines line up on more than one timeframe.</p>
   <div class="card" id="mLevels"><span class="mute">Pick a candle timeframe above to load levels.</span></div>
@@ -145,10 +150,54 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <button class="pri" id="lRun">Test my lines</button>
   </div>
   <div id="lOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Review my trades</h3>
+    <p class="mute">Load your MT5 trade history as a CSV (columns: close_time, symbol, side, lots, open_price, close_price, profit; times in MT5 server time). Each entry is checked against the levels, trendlines and H4 trend that existed at that moment. Your file stays on your phone.</p>
+    <div class="row"><input type="file" id="rvFile" accept=".csv,text/csv,text/plain"></div>
+    <label class="f">…or paste the rows here<textarea id="rvText" rows="3" style="font:inherit;font-size:16px;color:var(--ink);background:#18212b;border:1px solid #2a3846;border-radius:10px;padding:8px"></textarea></label>
+    <div class="row" style="margin-top:8px"><button class="pri" id="rvRun">Review my trades</button></div>
+  </div>
+  <div id="rvOut"></div>
   <h3>Signal track record</h3>
   <div class="card" id="sigStats"></div>
 </section>
 
+
+<section class="tab" id="t-risk">
+  <h2>Risk & lot size</h2>
+  <p class="mute">For trading on Deriv MT5. Check your symbol's numbers once in MT5: hold the symbol in Market Watch → Specification.</p>
+  <div class="card">
+    <div class="row">
+      <label class="f">Market<select id="rSym"></select></label>
+      <label class="f">Balance ($)<input type="number" id="rBal" step="any" value="100"></label>
+      <label class="f">Risk per trade (%)<input type="number" id="rPct" step="any" value="2"></label>
+    </div>
+    <div class="row">
+      <label class="f">Stop distance (points)<input type="number" id="rStop" step="any"></label>
+      <label class="f">Target (points)<input type="number" id="rTp" step="any" value="2"></label>
+      <label class="f">$ per 1 point per 1 lot<input type="number" id="rPv" step="any" value="1"></label>
+    </div>
+    <div class="row">
+      <label class="f">Minimum lot<input type="number" id="rMin" step="any" value="0.2"></label>
+      <label class="f">Lot step<input type="number" id="rStep" step="any" value="0.01"></label>
+      <label class="f">Your win rate (%)<input type="number" id="rWin" step="any" value="84"></label>
+    </div>
+    <div class="mute" id="rSpike"></div>
+  </div>
+  <div id="rOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Today</h3>
+    <div class="row">
+      <label class="f">Daily loss limit (% of start balance)<input type="number" id="dLoss" step="any" value="6"></label>
+      <label class="f">Daily profit target (% of start balance)<input type="number" id="dWin" step="any" value="20"></label>
+    </div>
+    <div class="row">
+      <label class="f">Trade result ($, minus for a loss)<input type="number" id="dAmt" step="any"></label>
+      <button class="pri" id="dAdd">Log trade</button><button id="dReset">New day</button>
+    </div>
+    <div id="dOut"></div>
+  </div>
+</section>
 <section class="tab" id="t-set">
   <h2>Settings</h2>
   <div class="card">
@@ -179,7 +228,14 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <label class="c"><input type="checkbox" id="nStrong"> Strong setups only</label>
     <label class="c"><input type="checkbox" id="nVol"> Big volatility changes</label>
     <label class="c"><input type="checkbox" id="nConn"> Connection drops and data gaps</label>
-    <label class="c"><input type="checkbox" id="nLvl"> Level alerts: price at a key level, M30 body close above a level or trendline, consolidation and breakout</label>
+    <label class="c"><input type="checkbox" id="nLvl"> Level alerts (master switch)</label>
+    <div style="padding-left:28px">
+      <label class="c"><input type="checkbox" id="nLvBreak"> M30 body close above a level or trendline</label>
+      <label class="c"><input type="checkbox" id="nLvSq"> Consolidation and breakout</label>
+      <label class="c"><input type="checkbox" id="nLvNear"> Price touching a key level (noisiest)</label>
+      <p class="mute" style="margin:6px 0 2px">Only alert me for these markets:</p>
+      <div id="alertSyms" class="grid"></div>
+    </div>
     <label class="c"><input type="checkbox" id="cfgUnval"> Also show unvalidated research signals (not graded)</label>
     <button id="nAllow">Allow notifications on this device</button>
     <p class="mute">On iPhone, notifications need iOS 16.4+ and the app added to your Home Screen (Share → Add to Home Screen), then opened from that icon. This app alerts while it is open or recently in the background; alerts with the app fully closed need the cloud collector.</p>
@@ -193,7 +249,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
 </main>
 
 <nav id="nav">
-  <button data-t="dash" class="on">Dashboard</button><button data-t="markets">Markets</button><button data-t="scan">Scanner</button><button data-t="strat">Strategies</button><button data-t="bt">Backtest</button><button data-t="stats">Statistics</button><button data-t="set">Settings</button>
+  <button data-t="dash" class="on">Dashboard</button><button data-t="markets">Markets</button><button data-t="scan">Scanner</button><button data-t="strat">Strategies</button><button data-t="bt">Backtest</button><button data-t="stats">Statistics</button><button data-t="risk">Risk</button><button data-t="set">Settings</button>
 </nav>
 <div id="toast"></div>
 

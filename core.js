@@ -110,7 +110,7 @@
     const mags = idx.map(i => Math.abs(prices[i] - prices[i - 1]));
     Object.assign(out, {
       intervals: { count: intervals.length, mean: mean(intervals), median: median(intervals), min: Math.min(...intervals), max: Math.max(...intervals), p10: quantile(intervals, 0.1), p90: quantile(intervals, 0.9), sd: stdev(intervals) },
-      magnitude: { mean: mean(mags), median: median(mags), max: Math.max(...mags), min: Math.min(...mags) },
+      magnitude: { mean: mean(mags), median: median(mags), p90: quantile(mags, 0.9), max: Math.max(...mags), min: Math.min(...mags) },
       perTickRate: idx.length / (n - 1)
     });
 
