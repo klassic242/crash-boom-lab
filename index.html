@@ -82,11 +82,16 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
   <div class="row">
     <label class="c"><input type="checkbox" id="iEma" checked> EMA 20/50</label>
     <label class="c"><input type="checkbox" id="iBb"> Bollinger</label>
-    <label class="c"><input type="checkbox" id="iSr" checked> S/R levels</label>
+    <label class="c"><input type="checkbox" id="iSr" checked> Wick levels (H4/H1/M30)</label>
+    <label class="c"><input type="checkbox" id="iTl" checked> Counter-trendlines</label>
+    <label class="c"><input type="checkbox" id="iSq" checked> Squeeze box</label>
     <label class="c"><input type="checkbox" id="iSp" checked> Spike markers</label>
   </div>
   <div class="card" style="padding:6px"><div id="chart"></div><div id="rsi"></div></div>
   <div class="mute" id="mInfo"></div>
+  <h3>Level map</h3>
+  <p class="mute">Prices where wicks on H4, H1 and M30 bunched up, nearest first. Thicker chart lines line up on more than one timeframe.</p>
+  <div class="card" id="mLevels"><span class="mute">Pick a candle timeframe above to load levels.</span></div>
 </section>
 
 <section class="tab" id="t-scan">
@@ -133,6 +138,13 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <div class="row"><button class="pri" id="sRun">Analyse</button><button id="sAll">Compare all markets</button></div>
   </div>
   <div id="sOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Do my lines hold?</h3>
+    <p class="mute">Tests your wick-to-wick levels, counter-trendlines and consolidation breakouts on Deriv's own candle history for the market picked above.</p>
+    <div class="row"><label class="f">Timeframe<select id="lTf"><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option><option value="14400">H4</option></select></label></div>
+    <button class="pri" id="lRun">Test my lines</button>
+  </div>
+  <div id="lOut"></div>
   <h3>Signal track record</h3>
   <div class="card" id="sigStats"></div>
 </section>
@@ -154,11 +166,20 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <div class="row" style="margin-top:8px"><label class="f">History pages to pull on first load (5,000 ticks each)<input type="number" id="cfgPages" min="1" max="40"></label></div>
   </div>
   <div class="card">
+    <h3 style="margin-top:0">My levels</h3>
+    <div class="row">
+      <label class="f">Wicks needed to make a line<input type="number" id="lvT" min="2" max="8"></label>
+      <label class="f">How close wicks must line up (× ATR)<input type="number" id="lvTol" step="0.05" min="0.05"></label>
+    </div>
+    <p class="mute">Levels and trendlines redraw from the latest closed candles every minute.</p>
+  </div>
+  <div class="card">
     <h3 style="margin-top:0">Notifications</h3>
     <label class="c"><input type="checkbox" id="nSig"> New validated signals</label>
     <label class="c"><input type="checkbox" id="nStrong"> Strong setups only</label>
     <label class="c"><input type="checkbox" id="nVol"> Big volatility changes</label>
     <label class="c"><input type="checkbox" id="nConn"> Connection drops and data gaps</label>
+    <label class="c"><input type="checkbox" id="nLvl"> Level alerts: price at a key level, M30 body close above a level or trendline, consolidation and breakout</label>
     <label class="c"><input type="checkbox" id="cfgUnval"> Also show unvalidated research signals (not graded)</label>
     <button id="nAllow">Allow notifications on this device</button>
     <p class="mute">On iPhone, notifications need iOS 16.4+ and the app added to your Home Screen (Share → Add to Home Screen), then opened from that icon. This app alerts while it is open or recently in the background; alerts with the app fully closed need the cloud collector.</p>

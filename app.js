@@ -14,6 +14,8 @@ const MEM_CAP = 300000, PAGE = 5000;
 function load(k, d) { try { const v = JSON.parse(localStorage.getItem('cbl.' + k)); return v ?? d; } catch { return d; } }
 function save(k, v) { try { localStorage.setItem('cbl.' + k, JSON.stringify(v)); } catch { } }
 const S = Object.assign({ endpoint: 'auto', appId: '1089', selected: [], backfillPages: 10, unvalidated: false, notify: { sig: true, strong: false, vol: false, conn: true } }, load('settings', {}));
+if (S.notify.lvl == null) S.notify.lvl = true;
+S.lv = Object.assign({ minT: 3, tol: 0.25 }, S.lv || {});
 const saveS = () => save('settings', S);
 
 const logLines = [];
@@ -324,9 +326,10 @@ const UI = {
     $('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; this.show(b.dataset.t); });
     const h = location.hash.slice(1); if (h && $('#t-' + h)) this.show(h);
     $('#mSym').onchange = () => Chart.draw(); $('#mTf').onchange = () => Chart.draw();
-    ['iEma', 'iBb', 'iSr', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
+    ['iEma', 'iBb', 'iSr', 'iTl', 'iSq', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
     $('#mOlder').onclick = async e => { e.target.disabled = true; try { await App.loadOlder($('#mSym').value); } catch (er) { log(er.message); } e.target.disabled = false; Chart.draw(); };
-    $('#sRun').onclick = () => Lab.run(); $('#sAll').onclick = () => Lab.all();
+    $('#sRun').onclick = () => Lab.run(); $('#lRun').onclick = () => Lv.test();
+    $('#lvT').onchange = e => { S.lv.minT = Math.max(2, +e.target.value || 3); saveS(); Lv.cache = {}; }; $('#lvTol').onchange = e => { S.lv.tol = Math.max(0.05, +e.target.value || 0.25); saveS(); }; $('#sAll').onclick = () => Lab.all();
     $('#bStrat').onchange = () => this.bParams(); $('#bSym').onchange = () => this.bScale();
     $('#bRun').onclick = () => BT.run(); $('#bCompare').onclick = () => BT.compare(); $('#bCsv').onclick = () => BT.csv();
     $('#vSym').onchange = () => this.strategies();
@@ -334,7 +337,7 @@ const UI = {
     $('#cfgApp').onchange = e => { S.appId = e.target.value.trim() || '1089'; saveS(); };
     $('#cfgPages').onchange = e => { S.backfillPages = Math.max(1, Math.min(40, +e.target.value || 4)); saveS(); };
     $('#cfgReconnect').onclick = () => { try { D.ws && D.ws.close(); } catch { } clearTimeout(D.rt); D.rt = null; D.start().then(ok => ok && App.afterConnect()); };
-    const nmap = { nSig: 'sig', nStrong: 'strong', nVol: 'vol', nConn: 'conn' };
+    const nmap = { nSig: 'sig', nStrong: 'strong', nVol: 'vol', nConn: 'conn', nLvl: 'lvl' };
     for (const id in nmap) $('#' + id).onchange = e => { S.notify[nmap[id]] = e.target.checked; saveS(); };
     $('#cfgUnval').onchange = e => { S.unvalidated = e.target.checked; saveS(); };
     $('#nAllow').onclick = async () => { try { const p = await Notification.requestPermission(); toast('Notifications: ' + p); } catch { toast('This browser does not support notifications here. Add to Home Screen first.'); } };
@@ -353,7 +356,7 @@ const UI = {
   },
   settings() {
     $('#cfgEp').value = S.endpoint; $('#cfgApp').value = S.appId; $('#cfgPages').value = S.backfillPages;
-    $('#nSig').checked = S.notify.sig; $('#nStrong').checked = S.notify.strong; $('#nVol').checked = S.notify.vol; $('#nConn').checked = S.notify.conn; $('#cfgUnval').checked = S.unvalidated;
+    $('#nSig').checked = S.notify.sig; $('#nStrong').checked = S.notify.strong; $('#nVol').checked = S.notify.vol; $('#nConn').checked = S.notify.conn; $('#nLvl').checked = S.notify.lvl; $('#lvT').value = S.lv.minT; $('#lvTol').value = S.lv.tol; $('#cfgUnval').checked = S.unvalidated;
     $('#cfgSyms').innerHTML = App.symbols.length ? App.symbols.map(x => `<label class="c"><input type="checkbox" data-s="${esc(x.symbol)}" ${S.selected.includes(x.symbol) ? 'checked' : ''}> ${esc(x.name)} <span class="mute">${esc(x.symbol)}</span></label>`).join('') : '<span class="mute">Connect to discover instruments.</span>';
   },
   renderAll() {
@@ -387,14 +390,14 @@ const UI = {
   },
   scan() {
     const rows = S.selected.map(s => {
-      const x = Store.d[s]; if (!x || x.T.length < 3000) return `<tr><td>${esc(App.info(s).name)}</td><td id="px-${esc(s)}">${x && x.P.length ? x.P[x.P.length - 1] : '–'}</td><td colspan="7" class="mute">Collecting data…</td></tr>`;
+      const x = Store.d[s]; if (!x || x.T.length < 3000) return `<tr><td>${esc(App.info(s).name)}</td><td id="px-${esc(s)}">${x && x.P.length ? x.P[x.P.length - 1] : '–'}</td><td colspan="8" class="mute">Collecting data…</td></tr>`;
       const w = 40000, P = x.P.slice(-w), T = x.T.slice(-w), c = Core.candles(P, T, 60), k = Core.condition(c), prevC = this.condCache[s];
       this.condCache[s] = k;
       if (prevC && prevC.atrRatio && k.atrRatio && ((prevC.atrRatio < 1.5 && k.atrRatio >= 1.5) || (prevC.atrRatio > 0.6 && k.atrRatio <= 0.6))) notify('vol', 'Volatility change', `${App.info(s).name}: ${k.label}`);
       const st = Signals.st[s] || {}, acts = Signals.active(s), open = (st.open || []).map(g => `<span class="chip ${g.dir > 0 ? 'up' : 'dn'}">${g.dir > 0 ? 'BUY' : 'SELL'} ${esc(g.name)}</span>`).join(' ');
-      return `<tr><td>${esc(App.info(s).name)}</td><td id="px-${esc(s)}">${x.P[x.P.length - 1]}</td><td>${esc(k.trend || '–')}</td><td>${esc(k.label)}</td><td>${fmt(k.atr, 3)}</td><td>${fmt(k.rsi, 1)}</td><td>${st.age >= 0 ? st.age + ' ticks' : '–'}</td><td>${acts.length ? acts.map(a => `<span class="chip g-${esc(a.grade)}">${esc(Core.STRATS[a.key].name)}</span>`).join(' ') : '<span class="mute">none validated</span>'}</td><td>${open || 'No trade'}</td></tr>`;
+      return `<tr><td>${esc(App.info(s).name)}</td><td id="px-${esc(s)}">${x.P[x.P.length - 1]}</td><td>${esc(k.trend || '–')}</td><td>${esc(k.label)}</td><td>${fmt(k.atr, 3)}</td><td>${fmt(k.rsi, 1)}</td><td>${st.age >= 0 ? st.age + ' ticks' : '–'}</td><td>${Lv.status[s] ? `${Lv.status[s].r ? 'R ' + fmt(Lv.status[s].r.price, 2) : ''}${Lv.status[s].s ? ' · S ' + fmt(Lv.status[s].s.price, 2) : ''}${Lv.status[s].squeeze ? ' · <b class="acc">squeeze</b>' : ''}` : '–'}</td><td>${acts.length ? acts.map(a => `<span class="chip g-${esc(a.grade)}">${esc(Core.STRATS[a.key].name)}</span>`).join(' ') : '<span class="mute">none validated</span>'}</td><td>${open || 'No trade'}</td></tr>`;
     });
-    $('#scanTable').innerHTML = '<thead><tr><th>Market</th><th>Price</th><th>Trend</th><th>Condition</th><th>ATR 1m</th><th>RSI 1m</th><th>Since spike</th><th>Armed strategies</th><th>Signal</th></tr></thead><tbody>' + rows.join('') + '</tbody>';
+    $('#scanTable').innerHTML = '<thead><tr><th>Market</th><th>Price</th><th>Trend</th><th>Condition</th><th>ATR 1m</th><th>RSI 1m</th><th>Since spike</th><th>Nearest levels</th><th>Armed strategies</th><th>Signal</th></tr></thead><tbody>' + rows.join('') + '</tbody>';
   },
   bParams() {
     const k = $('#bStrat').value || 'drift', p = Core.STRATS[k].params;
@@ -419,6 +422,98 @@ const UI = {
     document.querySelectorAll('#stratList button[data-v]').forEach(b => (b.onclick = () => Val.run(s, b.dataset.v, b)));
   }
 };
+
+// ---------------- my levels: wick-to-wick map, counter-trendlines, squeezes ----------------
+const Lv = {
+  cache: {}, maps: {}, status: {}, alerted: {}, busy: false,
+  opt() { return { minTouches: S.lv.minT, tol: S.lv.tol }; },
+  async candles(sym, gran, pages = 1, maxAge = 300) {
+    const key = sym + '|' + gran + '|' + pages, h = this.cache[key];
+    if (h && Date.now() - h.t < maxAge * 1000) return h.c;
+    let all = [], end = 'latest';
+    for (let p = 0; p < pages; p++) {
+      const r = await D.send({ ticks_history: sym, end: String(end), count: 1000, style: 'candles', granularity: gran });
+      const c = (r.candles || []).map(x => ({ time: +x.epoch, open: +x.open, high: +x.high, low: +x.low, close: +x.close }));
+      if (!c.length) break;
+      const older = all.length ? c.filter(x => x.time < all[0].time) : c;
+      all = older.concat(all); end = c[0].time - 1;
+      if (c.length < 1000) break;
+    }
+    this.cache[key] = { t: Date.now(), c: all };
+    return all;
+  },
+  // Horizontal levels from H4, H1 and M30 wicks, merged when they line up across timeframes.
+  async map(sym) {
+    const out = [];
+    for (const [g, name, age] of [[14400, 'H4', 600], [3600, 'H1', 300], [1800, 'M30', 60]]) {
+      const c = await this.candles(sym, g, 1, age); if (c.length < 60) continue;
+      for (const L of Core.horizontalLevels(c.slice(0, -1), this.opt())) out.push(Object.assign(L, { tf: name })); // closed candles only
+    }
+    out.sort((a, b) => a.price - b.price);
+    const merged = [];
+    for (const L of out) {
+      const m = merged[merged.length - 1];
+      if (m && L.price - m.price <= Math.max(m.tol, L.tol)) { m.price = (m.price * m.touches + L.price * L.touches) / (m.touches + L.touches); m.touches += L.touches; if (!m.tfs.includes(L.tf)) m.tfs.push(L.tf); m.tol = Math.max(m.tol, L.tol); }
+      else merged.push({ price: L.price, touches: L.touches, tfs: [L.tf], tol: L.tol });
+    }
+    this.maps[sym] = merged; return merged;
+  },
+  alert(key, ttl, title, body) {
+    const now = Date.now(); if (this.alerted[key] && now - this.alerted[key] < ttl * 1000) return;
+    this.alerted[key] = now; notify('lvl', title, body + ' · level alert, not a validated signal');
+  },
+  // Runs every minute: redraws the map from the latest closed candles and checks alerts.
+  async scan() {
+    if (this.busy || D.status !== 'online') return; this.busy = true;
+    try {
+      for (const s of S.selected) {
+        const x = Store.get(s), q = x.P[x.P.length - 1]; if (q == null) continue;
+        const nm = App.info(s).name, map = await this.map(s);
+        const R = map.find(L => L.price > q), Sp = [...map].reverse().find(L => L.price <= q);
+        const st = this.status[s] = { r: R, s: Sp, squeeze: null };
+        for (const L of map) if ((L.tfs.length > 1 || L.tfs.includes('H4')) && Math.abs(q - L.price) <= L.tol)
+          this.alert(`${s}|near|${L.price.toFixed(3)}`, 7200, `${nm} on a key level`, `Price ${q} is at a ${L.touches}-wick level ${fmt(L.price, 2)} (${L.tfs.join('/')})`);
+        const c = await this.candles(s, 1800, 1, 60); if (c.length < 140) continue;
+        const i = c.length - 2, cl = c[i], pv = c[i - 1]; // last CLOSED M30 candle
+        for (const L of map) if (pv.close <= L.price && cl.close > L.price && cl.open < cl.close)
+          this.alert(`${s}|brk|${cl.time}|${L.price.toFixed(3)}`, 86400, `${nm}: M30 body close above level`, `Closed ${cl.close} above ${fmt(L.price, 2)} (${L.touches} wicks, ${L.tfs.join('/')})`);
+        for (const T of Core.trendLines(c, Object.assign({ to: i }, this.opt()))) if (T.type === 'R' && pv.close <= T.at(i - 1) && cl.close > T.at(i) + T.tol)
+          this.alert(`${s}|tl|${cl.time}`, 86400, `${nm}: M30 close above ${T.slope} trendline`, `${T.touches}-wick line broken at ${fmt(T.at(i), 2)}`);
+        const sq = Core.squeezeAt(c, i), sqPrev = Core.squeezeAt(c, i - 1);
+        st.squeeze = sq && sq.ok ? sq : null;
+        if (sq && sq.ok) this.alert(`${s}|sq|${Math.floor(cl.time / 10800)}`, 10800, `${nm} consolidating`, `M30 range ${fmt(sq.lo, 2)}–${fmt(sq.hi, 2)}, volatility down to ${Math.round(sq.contraction * 100)}% of normal`);
+        const kind = App.info(s).kind;
+        if (sqPrev && sqPrev.ok && (kind === 'boom' ? cl.close < sqPrev.lo : cl.close > sqPrev.hi))
+          this.alert(`${s}|sqb|${cl.time}`, 86400, `${nm}: breakout from consolidation`, `M30 closed ${cl.close} ${kind === 'boom' ? 'below' : 'above'} the box ${fmt(kind === 'boom' ? sqPrev.lo : sqPrev.hi, 2)}`);
+      }
+    } catch (e) { log('Levels: ' + e.message); }
+    this.busy = false;
+  },
+  // "Do my lines hold?" on real Deriv candles (up to 3,000 per timeframe).
+  async test() {
+    const s = $('#sSym').value, g = +$('#lTf').value, kind = App.info(s).kind, btn = $('#lRun');
+    btn.disabled = true; btn.textContent = 'Fetching candles…';
+    try {
+      const c = (await this.candles(s, g, 3, 300)).slice(0, -1);
+      if (c.length < 300) { $('#lOut').innerHTML = '<div class="warn">Deriv returned too few candles for this timeframe.</div>'; return; }
+      btn.textContent = 'Testing…'; await new Promise(r => setTimeout(r, 30));
+      const h = Core.respectTest(c, Object.assign({ type: 'h' }, this.opt())), t = Core.respectTest(c, Object.assign({ type: 't' }, this.opt()));
+      const b = Core.breakoutStudy(c, { dir: kind === 'boom' ? -1 : 1 });
+      const tfn = $('#lTf').selectedOptions[0].textContent, row = (nm, r) => `<tr><td>${nm}</td><td>${pct(r.real.p)} <span class="mute">(${pct(r.real.lo)}–${pct(r.real.hi)}, n=${r.real.n})</span></td><td>${pct(r.placebo.p)} <span class="mute">(n=${r.placebo.n})</span></td><td>${fmt(r.pValue, 3)}</td><td><b>${esc(r.verdict)}</b></td></tr>`;
+      $('#lOut').innerHTML = `<div class="card"><h3 style="margin-top:0">${esc(App.info(s).name)} · ${tfn} · ${c.length.toLocaleString()} real candles, ${ts(c[0].time)} → ${ts(c[c.length - 1].time)}</h3>
+      <p class="mute">Lines are rebuilt as the test walks forward through the second half, using only candles before each moment. "Held" = price moved 1 ATR away before a candle closed through the line. The comparison is the same lines shifted 1.5–4 ATR up or down: if your lines beat those, the exact placement matters.</p>
+      <table class="stack"><thead><tr><th>Lines</th><th>Held on your lines</th><th>Held on shifted lines</th><th>p-value</th><th>Verdict</th></tr></thead><tbody>${row('Wick-to-wick horizontals', h)}${row('Counter-trendlines', t)}</tbody></table></div>
+      <div class="card"><h3 style="margin-top:0">Consolidation → breakout runs</h3>
+      <p class="mute">Every ${tfn} candle that closed ${kind === 'boom' ? 'below the prior 20-candle low' : 'above the prior 20-candle high'}. "Ran" = moved 3 ATR in the breakout direction before going 1 ATR against the entry close (break-even ${pct(b.breakEven)}).</p>
+      <table class="stack"><thead><tr><th>Breakout type</th><th>Breakouts</th><th>Ran 3 ATR first</th><th>Median run (ATR)</th></tr></thead><tbody>
+      <tr><td>After a squeeze</td><td>${b.squeeze.breakouts}</td><td>${pct(b.squeeze.p)} <span class="mute">(${pct(b.squeeze.lo)}–${pct(b.squeeze.hi)})</span></td><td>${fmt(b.squeeze.medianRun, 2)}</td></tr>
+      <tr><td>Ordinary</td><td>${b.plain.breakouts}</td><td>${pct(b.plain.p)} <span class="mute">(${pct(b.plain.lo)}–${pct(b.plain.hi)})</span></td><td>${fmt(b.plain.medianRun, 2)}</td></tr></tbody></table>
+      <p><b>${esc(b.verdict)}.</b> ${b.squeeze.n >= 20 ? (b.squeeze.p > b.breakEven ? 'Squeeze breakouts beat break-even here.' : 'Squeeze breakouts do not beat break-even here.') : ''}</p></div>`;
+    } catch (e) { $('#lOut').innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+    finally { btn.disabled = false; btn.textContent = 'Test my lines'; }
+  }
+};
+setInterval(() => Lv.scan(), 60000); setTimeout(() => Lv.scan(), 15000);
 
 // ---------------- charts ----------------
 const Chart = {
@@ -455,7 +550,21 @@ const Chart = {
     const line = (vals, color) => { const l = this.c.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false }); l.setData(data.map((d, i) => ({ time: d.time, value: vals[i] })).filter(p => isFinite(p.value))); this.series.push(l); };
     if ($('#iEma').checked) { line(Core.ema(closes, 20), '#f5c542'); line(Core.ema(closes, 50), '#c58cff'); }
     if ($('#iBb').checked) { const b = Core.bollinger(closes, 20, 2); line(b.up, '#4a6a85'); line(b.lo, '#4a6a85'); }
-    if ($('#iSr').checked && tf !== 'tick') for (const lv of srLevels(data)) this.main.createPriceLine({ price: lv.p, color: lv.t === 'R' ? '#ff5c6c88' : '#2ecc8f88', lineWidth: 1, lineStyle: 2, title: lv.t });
+    if (tf !== 'tick') {
+      const last = data[data.length - 1].close;
+      if ($('#iTl').checked) for (const T of Core.trendLines(data.slice(0, -1), Lv.opt())) {
+        const l = this.c.addLineSeries({ color: T.type === 'R' ? '#ff8a3d' : '#3dd6ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+        l.setData([{ time: data[T.i].time, value: T.p0 }, { time: data[data.length - 1].time, value: T.at(data.length - 1) }]); this.series.push(l);
+      }
+      if ($('#iSq').checked) { const q = Core.squeezeAt(data, data.length - 2); if (q && q.ok) { this.main.createPriceLine({ price: q.hi, color: '#f5c542', lineWidth: 1, lineStyle: 1, title: 'Squeeze top' }); this.main.createPriceLine({ price: q.lo, color: '#f5c542', lineWidth: 1, lineStyle: 1, title: 'Squeeze bottom' }); } }
+      if ($('#iSr').checked) {
+        const map = await Lv.map(s).catch(() => []); if (this.sym !== s || this.tf !== tf || !this.main) return;
+        const near = map.filter(L => L.price > last).slice(0, 4).concat(map.filter(L => L.price <= last).slice(-4));
+        for (const L of near) this.main.createPriceLine({ price: L.price, color: L.price > last ? '#ff5c6c' : '#2ecc8f', lineWidth: L.tfs.length > 1 ? 2 : 1, lineStyle: 2, title: `${L.touches}w ${L.tfs.join('/')}` });
+        const lst = map.filter(L => L.price > last).slice(0, 6).reverse().concat(map.filter(L => L.price <= last).slice(-6).reverse());
+        $('#mLevels').innerHTML = lst.length ? `<table class="stack"><thead><tr><th>Level</th><th>Type</th><th>Wicks</th><th>Timeframes</th><th>Distance</th></tr></thead><tbody>${lst.map(L => `<tr><td>${fmt(L.price, 2)}</td><td class="${L.price > last ? 'dn' : 'up'}">${L.price > last ? 'Resistance' : 'Support'}</td><td>${L.touches}</td><td>${esc(L.tfs.join(' / '))}</td><td>${L.price > last ? '+' : ''}${fmt(L.price - last, 2)} pts</td></tr>`).join('')}</tbody></table>` : '<span class="mute">No levels with enough wick touches yet.</span>';
+      }
+    }
     if ($('#iSp').checked) {
       const st = Core.detectSpikes(x.P.slice(-60000), kind, 12), off = Math.max(0, x.P.length - 60000);
       const t0 = data[0].time, g = tf === 'tick' ? 1 : +tf, seen = new Set(), mk = [];
@@ -484,19 +593,6 @@ const Chart = {
     this.main.update(this.last);
   }
 };
-// swing-pivot support/resistance: fractal highs/lows, nearest 3 each side of price
-function srLevels(c) {
-  const lv = [], k = 3, last = c[c.length - 1].close;
-  for (let i = k; i < c.length - k; i++) {
-    let hi = true, lo = true;
-    for (let j = 1; j <= k; j++) { if (c[i].high <= c[i - j].high || c[i].high <= c[i + j].high) hi = false; if (c[i].low >= c[i - j].low || c[i].low >= c[i + j].low) lo = false; }
-    if (hi) lv.push(c[i].high); if (lo) lv.push(c[i].low);
-  }
-  const R = lv.filter(p => p > last).sort((a, b) => a - b).slice(0, 3).map(p => ({ p, t: 'R' }));
-  const Sx = lv.filter(p => p < last).sort((a, b) => b - a).slice(0, 3).map(p => ({ p, t: 'S' }));
-  return R.concat(Sx);
-}
-
 // ---------------- spike lab ----------------
 const Lab = {
   run() {

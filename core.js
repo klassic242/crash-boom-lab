@@ -406,6 +406,159 @@
     return 'Invalid';
   }
 
-  const api = { mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
+  // ---------- wick-to-wick levels & counter-trendlines ----------
+  // Swing wicks: a candle whose high (low) is the highest (lowest) of k candles each side.
+  function swingIdx(c, k = 2, from = 0, to = c.length) {
+    const hi = [], lo = [];
+    for (let i = Math.max(from, k); i < to - k; i++) {
+      let h = true, l = true;
+      for (let j = 1; j <= k; j++) {
+        if (c[i].high < c[i - j].high || c[i].high < c[i + j].high) h = false;
+        if (c[i].low > c[i - j].low || c[i].low > c[i + j].low) l = false;
+      }
+      if (h) hi.push(i); if (l) lo.push(i);
+    }
+    return { hi, lo };
+  }
+  function typicalAtr(c, to = c.length) { const a = atr(c.slice(Math.max(0, to - 300), to), 14).filter(isFinite); return median(a) || 1e-9; }
+
+  // Horizontal levels: wick highs/lows that line up at the same price (within tol).
+  // Uses candles [from, to) only, so it can be rebuilt as time moves forward.
+  function horizontalLevels(c, opt = {}) {
+    const to = opt.to ?? c.length, from = opt.from ?? 0, k = opt.k ?? 2, minT = opt.minTouches ?? 3;
+    const a = opt.atr ?? typicalAtr(c, to), tol = (opt.tol ?? 0.25) * a;
+    const { hi, lo } = swingIdx(c, k, from, to);
+    const pts = hi.map(i => ({ p: c[i].high, i })).concat(lo.map(i => ({ p: c[i].low, i }))).sort((x, y) => x.p - y.p);
+    const cl = [];
+    for (const p of pts) {
+      const L = cl[cl.length - 1];
+      if (L && p.p - L.ref <= tol) { L.m.push(p); L.ref = mean(L.m.map(x => x.p)); } else cl.push({ ref: p.p, m: [p] });
+    }
+    const last = c[to - 1].close;
+    return cl.filter(x => x.m.length >= minT).map(x => {
+      const idx = x.m.map(m => m.i);
+      return { price: x.ref, touches: x.m.length, side: x.ref > last ? 'R' : 'S', firstT: c[Math.min(...idx)].time, lastT: c[Math.max(...idx)].time, lastIdx: Math.max(...idx), tol };
+    });
+  }
+
+  // Trendlines through 2+ swing wicks with at least minTouches wicks on the line and
+  // no candle CLOSE beyond it since its first point. Descending resistance /
+  // ascending support are the "counter-trend" lines on Crash / Boom.
+  function trendLines(c, opt = {}) {
+    const to = opt.to ?? c.length, look = opt.lookback ?? 150, from = Math.max(0, to - look), k = opt.k ?? 2, minT = opt.minTouches ?? 3;
+    const a = opt.atr ?? typicalAtr(c, to), tol = (opt.tol ?? 0.2) * a, out = [];
+    const sw = swingIdx(c, k, from, to);
+    for (const type of ['R', 'S']) {
+      const pts = type === 'R' ? sw.hi : sw.lo, val = i => (type === 'R' ? c[i].high : c[i].low), cand = [];
+      for (let p = 0; p < pts.length; p++) for (let q = p + 1; q < pts.length; q++) {
+        const i = pts[p], j = pts[q]; if (j - i < 3) continue;
+        const m = (val(j) - val(i)) / (j - i), f = t => val(i) + m * (t - i);
+        if (Math.abs(m) < 0.02 * a) continue; // flat lines are horizontal levels
+        let touches = 0, lastTouch = i;
+        for (const r of pts) if (r >= i && Math.abs(val(r) - f(r)) <= tol) { touches++; lastTouch = r; }
+        if (touches < minT) continue;
+        let ok = true;
+        for (let t = i; t < to; t++) if (type === 'R' ? c[t].close > f(t) + tol : c[t].close < f(t) - tol) { ok = false; break; }
+        if (ok) cand.push({ type, i, m, p0: val(i), touches, lastTouch, tol, slope: m > 0 ? 'ascending' : 'descending' });
+      }
+      cand.sort((x, y) => y.touches - x.touches || y.lastTouch - x.lastTouch);
+      const kept = [];
+      for (const L of cand) {
+        const v = L.p0 + L.m * (to - 1 - L.i);
+        if (kept.some(K => Math.abs(K.p0 + K.m * (to - 1 - K.i) - v) <= 2 * tol)) continue;
+        kept.push(L); if (kept.length >= (opt.max ?? 3)) break;
+      }
+      out.push(...kept);
+    }
+    return out.map(L => Object.assign(L, { at: t => L.p0 + L.m * (t - L.i), t0: c[L.i].time }));
+  }
+
+  // Does price respect the lines more than lines that mean nothing?
+  // Walks forward through the test half, rebuilding lines from past candles only.
+  // An "approach" = a candle's wick enters the line's band after the previous
+  // candle stayed outside it. Held = price moves `R` x ATR away on the original
+  // side before any candle CLOSES through the line (within N candles). Broke =
+  // the close-through came first. Placebo = the same lines shifted up/down by
+  // 1.5–4 ATR (same slope, same market, same moment).
+  function respectTest(c, opt = {}) {
+    const type = opt.type || 'h', N = opt.horizon ?? 12, R = opt.reward ?? 1, step = opt.rebuild ?? (type === 'h' ? 10 : 5);
+    const start = Math.max(60, Math.floor(c.length * (opt.trainFrac ?? 0.5)));
+    let seed = opt.seed ?? 7; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const res = { real: { held: 0, broke: 0 }, placebo: { held: 0, broke: 0 }, lines: 0 };
+    let lines = [], placebo = [], a = 1;
+    for (let j = start; j < c.length - 1; j++) {
+      if ((j - start) % step === 0) {
+        a = typicalAtr(c, j);
+        const base = type === 'h'
+          ? horizontalLevels(c, { to: j, atr: a, tol: opt.tol, minTouches: opt.minTouches }).map(L => ({ f: () => L.price, tol: L.tol }))
+          : trendLines(c, { to: j, atr: a, tol: opt.tol, minTouches: opt.minTouches }).map(L => ({ f: L.at, tol: L.tol }));
+        lines = base; res.lines += base.length;
+        placebo = base.flatMap(L => [0, 1].map(() => { const off = (rnd() < 0.5 ? -1 : 1) * (1.5 + 2.5 * rnd()) * a; return { f: t => L.f(t) + off, tol: L.tol }; }));
+      }
+      const seen = { real: new Set(), placebo: new Set() };
+      for (const [grp, set] of [['real', lines], ['placebo', placebo]]) for (const L of set) {
+        const f0 = L.f(j - 1), f1 = L.f(j), tol = L.tol;
+        const prevOutside = c[j - 1].low > f0 + tol || c[j - 1].high < f0 - tol;
+        const enters = c[j].low <= f1 + tol && c[j].high >= f1 - tol;
+        if (!prevOutside || !enters) continue;
+        const key = Math.round(f1 / Math.max(tol, 1e-9)); if (seen[grp].has(key)) continue; seen[grp].add(key);
+        const s = c[j - 1].close > f0 ? 1 : -1; let out = null;
+        for (let t = j; t < Math.min(c.length, j + N); t++) {
+          const f = L.f(t);
+          if (s > 0 ? c[t].close < f - tol : c[t].close > f + tol) { out = 'broke'; break; }
+          if (s > 0 ? c[t].high >= f + R * a : c[t].low <= f - R * a) { out = 'held'; break; }
+        }
+        if (out) res[grp][out]++;
+      }
+    }
+    for (const g of ['real', 'placebo']) { const x = res[g]; x.n = x.held + x.broke; Object.assign(x, wilson(x.held, x.n)); }
+    const z = twoPropZ(res.real.held, res.real.n, res.placebo.held, res.placebo.n);
+    res.pValue = z.p; res.edge = res.real.p - res.placebo.p; res.testCandles = c.length - start;
+    res.verdict = res.real.n < 30 ? 'Not enough touches to judge' : (z.p < 0.05 && res.edge > 0) ? 'Lines hold more than chance' : (z.p < 0.05 && res.edge < 0) ? 'Lines hold LESS than chance' : 'No difference from chance';
+    return res;
+  }
+
+  // ---------- consolidation ("squeeze") and breakout runs ----------
+  // Squeeze at candle i: the last `len` candles fit in a box no taller than
+  // `box` x the long-run ATR, and short ATR has contracted below `contract` x long ATR.
+  function squeezeAt(c, i, opt = {}) {
+    const len = opt.len ?? 20, box = opt.box ?? 4, contract = opt.contract ?? 0.75;
+    if (i < Math.max(len, 120)) return null;
+    let hi = -Infinity, lo = Infinity;
+    for (let t = i - len + 1; t <= i; t++) { hi = Math.max(hi, c[t].high); lo = Math.min(lo, c[t].low); }
+    const aLong = typicalAtr(c, i + 1), aShort = median(atr(c.slice(i - len - 14, i + 1), 14).filter(isFinite));
+    const ok = (hi - lo) <= box * aLong && aShort <= contract * aLong;
+    return { ok, hi, lo, height: (hi - lo) / aLong, contraction: aShort / aLong, atr: aLong };
+  }
+  // For every breakout (candle BODY closes above the prior `len`-candle high),
+  // measure what happened next: did price run `target` ATR up before falling
+  // `risk` ATR below the entry close? Splits squeeze breakouts from ordinary ones.
+  function breakoutStudy(c, opt = {}) {
+    const len = opt.len ?? 20, N = opt.horizon ?? 30, target = opt.target ?? 3, risk = opt.risk ?? 1, dir = opt.dir ?? 1;
+    const groups = { squeeze: [], plain: [] };
+    for (let i = Math.max(len, 121); i < c.length - 1; i++) {
+      let hi = -Infinity, lo = Infinity;
+      for (let t = i - len; t < i; t++) { hi = Math.max(hi, c[t].high); lo = Math.min(lo, c[t].low); }
+      const brk = dir > 0 ? c[i].close > hi && c[i].open <= hi : c[i].close < lo && c[i].open >= lo;
+      if (!brk) continue;
+      const sq = squeezeAt(c, i - 1, opt), a = sq ? sq.atr : typicalAtr(c, i), e = c[i].close;
+      let out = 'neither', run = 0, worst = 0;
+      for (let t = i + 1; t < Math.min(c.length, i + 1 + N); t++) {
+        const up = dir > 0 ? (c[t].high - e) / a : (e - c[t].low) / a, dn = dir > 0 ? (e - c[t].low) / a : (c[t].high - e) / a;
+        worst = Math.max(worst, dn);
+        if (dn >= risk) { out = 'failed'; break; } // checked first: conservative
+        run = Math.max(run, up);
+        if (up >= target) { out = 'ran'; break; }
+      }
+      (sq && sq.ok ? groups.squeeze : groups.plain).push({ i, time: c[i].time, out, run, worst });
+    }
+    const sum = g => { const d = g.filter(x => x.out !== 'neither'); const k = d.filter(x => x.out === 'ran').length; return Object.assign(wilson(k, d.length), { breakouts: g.length, medianRun: median(g.map(x => x.run)) }); };
+    const s = sum(groups.squeeze), p = sum(groups.plain), z = twoPropZ(s.k || 0, s.n, p.k || 0, p.n);
+    const be = risk / (target + risk);
+    return { squeeze: s, plain: p, pValue: z.p, breakEven: be, recent: groups.squeeze.slice(-5),
+      verdict: s.n < 20 ? 'Not enough squeeze breakouts yet' : z.p < 0.05 && s.p > p.p ? 'Squeeze breakouts run more often than ordinary breakouts' : 'Squeezes give no extra edge over ordinary breakouts' };
+  }
+
+  const api = { squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof self !== 'undefined' ? self : this);
