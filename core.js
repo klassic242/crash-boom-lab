@@ -1,0 +1,411 @@
+/* Crash & Boom Lab — analytics core.
+   Pure functions, no DOM. Loaded by index.html and by tests (node).
+   Every function works only on data passed in; nothing is fabricated. */
+(function (root) {
+  'use strict';
+
+  // ---------- basic stats ----------
+  const sum = a => a.reduce((s, x) => s + x, 0);
+  const mean = a => (a.length ? sum(a) / a.length : NaN);
+  function median(a) {
+    if (!a.length) return NaN;
+    const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function quantile(a, q) {
+    if (!a.length) return NaN;
+    const s = [...a].sort((x, y) => x - y);
+    const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+    return s[lo] + (s[hi] - s[lo]) * (i - lo);
+  }
+  function stdev(a) {
+    if (a.length < 2) return NaN;
+    const m = mean(a);
+    return Math.sqrt(sum(a.map(x => (x - m) ** 2)) / (a.length - 1));
+  }
+
+  // Wilson score interval for a proportion (95% default).
+  function wilson(k, n, z = 1.96) {
+    if (!n) return { p: NaN, lo: NaN, hi: NaN, n: 0 };
+    const p = k / n, z2 = z * z, d = 1 + z2 / n;
+    const c = (p + z2 / (2 * n)) / d;
+    const h = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / d;
+    return { p, lo: Math.max(0, c - h), hi: Math.min(1, c + h), n, k };
+  }
+
+  // Two-proportion z-test, returns two-sided p-value.
+  function twoPropZ(k1, n1, k2, n2) {
+    if (!n1 || !n2) return { z: NaN, p: NaN };
+    const p = (k1 + k2) / (n1 + n2);
+    const se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2));
+    if (!se) return { z: 0, p: 1 };
+    const z = (k1 / n1 - k2 / n2) / se;
+    return { z, p: 2 * (1 - normCdf(Math.abs(z))) };
+  }
+  function normCdf(x) {
+    // Abramowitz-Stegun 26.2.17
+    const t = 1 / (1 + 0.2316419 * Math.abs(x));
+    const d = 0.3989423 * Math.exp((-x * x) / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return x > 0 ? 1 - p : p;
+  }
+  // Regularized upper incomplete gamma Q(a,x) for chi-square p-values.
+  function gammaln(x) {
+    const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    let y = x, t = x + 5.5; t -= (x + 0.5) * Math.log(t);
+    let s = 1.000000000190015;
+    for (const k of c) s += k / ++y;
+    return -t + Math.log((2.5066282746310005 * s) / x);
+  }
+  function gammaQ(a, x) {
+    if (x <= 0) return 1;
+    if (x < a + 1) { // series for P
+      let ap = a, s = 1 / a, d = s;
+      for (let i = 0; i < 500; i++) { ap++; d *= x / ap; s += d; if (Math.abs(d) < Math.abs(s) * 1e-12) break; }
+      return 1 - s * Math.exp(-x + a * Math.log(x) - gammaln(a));
+    }
+    let b = x + 1 - a, c = 1e300, d = 1 / b, h = d; // continued fraction for Q
+    for (let i = 1; i < 500; i++) {
+      const an = -i * (i - a); b += 2;
+      d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300;
+      c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300;
+      d = 1 / d; const del = d * c; h *= del; if (Math.abs(del - 1) < 1e-12) break;
+    }
+    return Math.exp(-x + a * Math.log(x) - gammaln(a)) * h;
+  }
+  const chiSqP = (chi, df) => (df > 0 ? gammaQ(df / 2, chi / 2) : NaN);
+
+  // ---------- spikes ----------
+  // kind: 'crash' (spikes are down jumps) or 'boom' (up jumps).
+  // A spike is a tick move in the spike direction larger than `mult` x the
+  // median absolute tick move. Returns indices into prices of the spike tick.
+  function kindOf(symbol, name) {
+    const s = (symbol + ' ' + (name || '')).toLowerCase();
+    return s.includes('crash') ? 'crash' : s.includes('boom') ? 'boom' : null;
+  }
+  function detectSpikes(prices, kind, mult = 12) {
+    const n = prices.length;
+    if (n < 50) return { idx: [], threshold: NaN };
+    const diffs = new Array(n - 1);
+    for (let i = 1; i < n; i++) diffs[i - 1] = prices[i] - prices[i - 1];
+    const m = median(diffs.map(Math.abs)) || 1e-9;
+    const thr = m * mult, idx = [];
+    for (let i = 1; i < n; i++) {
+      const d = prices[i] - prices[i - 1];
+      if (kind === 'crash' ? d < -thr : d > thr) idx.push(i);
+    }
+    return { idx, threshold: thr, medianMove: m };
+  }
+
+  // Full spike study over a tick series.
+  function spikeStudy(prices, times, kind, opt = {}) {
+    const mult = opt.mult ?? 12, horizon = opt.horizon ?? 20;
+    const ages = opt.ages ?? [10, 20, 50, 100, 200, 300, 500];
+    const { idx, threshold, medianMove } = detectSpikes(prices, kind, mult);
+    const n = prices.length, out = { n, kind, threshold, medianMove, spikes: idx.length };
+    if (idx.length < 3) return Object.assign(out, { insufficient: true });
+
+    const intervals = [];
+    for (let i = 1; i < idx.length; i++) intervals.push(idx[i] - idx[i - 1]);
+    const mags = idx.map(i => Math.abs(prices[i] - prices[i - 1]));
+    Object.assign(out, {
+      intervals: { count: intervals.length, mean: mean(intervals), median: median(intervals), min: Math.min(...intervals), max: Math.max(...intervals), p10: quantile(intervals, 0.1), p90: quantile(intervals, 0.9), sd: stdev(intervals) },
+      magnitude: { mean: mean(mags), median: median(mags), max: Math.max(...mags), min: Math.min(...mags) },
+      perTickRate: idx.length / (n - 1)
+    });
+
+    // age[i] = ticks since last spike at tick i (only defined after first spike)
+    const age = new Int32Array(n).fill(-1);
+    let last = -1, j = 0;
+    for (let i = 0; i < n; i++) {
+      if (j < idx.length && idx[j] === i) { last = i; j++; age[i] = 0; continue; }
+      if (last >= 0) age[i] = i - last;
+    }
+    const isSpike = new Uint8Array(n); idx.forEach(i => (isSpike[i] = 1));
+    // prefix count of spikes for O(1) "spike within (i, i+h]"
+    const pre = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + isSpike[i];
+    const spikeWithin = (i, h) => pre[Math.min(n, i + h + 1)] - pre[i + 1] > 0;
+
+    // Unconditional: from every eligible tick, spike within next `horizon` ticks?
+    let uk = 0, un = 0;
+    for (let i = idx[0]; i + horizon < n; i++) { un++; if (spikeWithin(i, horizon)) uk++; }
+    out.unconditional = wilson(uk, un);
+    // Theoretical under memoryless (geometric) model with fitted rate
+    const p = 1 / out.intervals.mean;
+    out.memorylessExpect = 1 - (1 - p) ** horizon;
+
+    // Conditional: at ticks where age is exactly k (first time reaching k since last spike)
+    out.conditional = ages.map(k => {
+      let ck = 0, cn = 0;
+      for (let i = 0; i + horizon < n; i++) if (age[i] === k) { cn++; if (spikeWithin(i, horizon)) ck++; }
+      const w = wilson(ck, cn), t = twoPropZ(ck, cn, uk, un);
+      return Object.assign(w, { age: k, pValue: t.p, lift: w.p / out.unconditional.p });
+    });
+
+    // Hazard curve: per-tick spike probability by age bucket
+    const buckets = opt.buckets ?? [1, 5, 10, 20, 50, 100, 200, 400, 800, 1600, 1e9];
+    out.hazard = [];
+    for (let b = 0; b < buckets.length - 1; b++) {
+      let atRisk = 0, hits = 0;
+      for (let i = 1; i < n; i++) {
+        const a = age[i - 1];
+        if (a >= buckets[b] - 1 && a < buckets[b + 1] - 1) { atRisk++; if (isSpike[i]) hits++; }
+      }
+      if (atRisk) out.hazard.push(Object.assign(wilson(hits, atRisk), { from: buckets[b], to: buckets[b + 1] }));
+    }
+
+    // Goodness of fit: intervals vs geometric(p) — chi-square on quantile bins
+    const bins = Math.max(4, Math.min(10, Math.floor(intervals.length / 10)));
+    if (intervals.length >= 40) {
+      const edges = [0];
+      for (let b = 1; b < bins; b++) edges.push(Math.ceil(Math.log(1 - b / bins) / Math.log(1 - p)));
+      edges.push(Infinity);
+      const cdf = x => (x === Infinity ? 1 : 1 - (1 - p) ** x);
+      let chi = 0, used = 0;
+      for (let b = 0; b < bins; b++) {
+        const obs = intervals.filter(v => v > edges[b] && v <= edges[b + 1]).length;
+        const exp = (cdf(edges[b + 1]) - cdf(edges[b])) * intervals.length;
+        if (exp > 0) { chi += (obs - exp) ** 2 / exp; used++; }
+      }
+      out.geometricFit = { chi, df: used - 2, p: chiSqP(chi, used - 2) };
+    }
+
+    // Behaviour around spikes (average path, in units of median move)
+    const W = 20, before = new Array(W).fill(0), after = new Array(W).fill(0); let cnt = 0;
+    for (const s of idx) {
+      if (s - W - 1 < 0 || s + W >= n) continue;
+      cnt++;
+      for (let k = 1; k <= W; k++) {
+        before[W - k] += (prices[s - 1 - k] - prices[s - 1]);
+        after[k - 1] += (prices[s + k] - prices[s]);
+      }
+    }
+    if (cnt) out.around = { count: cnt, before: before.map(x => x / cnt), after: after.map(x => x / cnt) };
+    out.spikeIdx = idx;
+    if (times) out.spikeTimes = idx.map(i => times[i]);
+    return out;
+  }
+
+  // ---------- candles & indicators ----------
+  function candles(prices, times, sec) {
+    const out = [];
+    let cur = null;
+    for (let i = 0; i < prices.length; i++) {
+      const t = Math.floor(times[i] / sec) * sec, p = prices[i];
+      if (!cur || cur.time !== t) { if (cur) out.push(cur); cur = { time: t, open: p, high: p, low: p, close: p, ticks: 1 }; }
+      else { cur.high = Math.max(cur.high, p); cur.low = Math.min(cur.low, p); cur.close = p; cur.ticks++; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function sma(a, n) { const o = new Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
+  function ema(a, n) { const o = new Array(a.length).fill(NaN), k = 2 / (n + 1); let e; for (let i = 0; i < a.length; i++) { e = i === 0 ? a[0] : a[i] * k + e * (1 - k); if (i >= n - 1) o[i] = e; } return o; }
+  function rsi(a, n = 14) {
+    const o = new Array(a.length).fill(NaN); let g = 0, l = 0;
+    for (let i = 1; i < a.length; i++) {
+      const d = a[i] - a[i - 1], up = Math.max(d, 0), dn = Math.max(-d, 0);
+      if (i <= n) { g += up; l += dn; if (i === n) { g /= n; l /= n; o[i] = l ? 100 - 100 / (1 + g / l) : 100; } }
+      else { g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n; o[i] = l ? 100 - 100 / (1 + g / l) : 100; }
+    }
+    return o;
+  }
+  function atr(c, n = 14) {
+    const o = new Array(c.length).fill(NaN); let a;
+    for (let i = 1; i < c.length; i++) {
+      const tr = Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close));
+      if (i < n) a = (a || 0) + tr / n; else a = i === n ? (a + tr / n) : (a * (n - 1) + tr) / n;
+      if (i >= n) o[i] = a;
+    }
+    return o;
+  }
+  function bollinger(a, n = 20, k = 2) {
+    const m = sma(a, n), up = [], lo = [];
+    for (let i = 0; i < a.length; i++) {
+      if (i < n - 1) { up.push(NaN); lo.push(NaN); continue; }
+      const s = stdev(a.slice(i - n + 1, i + 1)); up.push(m[i] + k * s); lo.push(m[i] - k * s);
+    }
+    return { mid: m, up, lo };
+  }
+  function macd(a, f = 12, s = 26, sig = 9) {
+    const ef = ema(a, f), es = ema(a, s), line = a.map((_, i) => ef[i] - es[i]);
+    const start = line.findIndex(x => !isNaN(x));
+    const sg = new Array(a.length).fill(NaN);
+    if (start >= 0) { const e = ema(line.slice(start), sig); e.forEach((v, i) => (sg[start + i] = v)); }
+    return { line, signal: sg, hist: line.map((v, i) => v - sg[i]) };
+  }
+
+  // Market condition from candles (excludes spike candles' effect via median-based measures).
+  function condition(c) {
+    if (c.length < 60) return { label: 'Not enough data' };
+    const cl = c.map(x => x.close), e20 = ema(cl, 20), e50 = ema(cl, 50), at = atr(c, 14), r = rsi(cl, 14);
+    const i = c.length - 1;
+    const atrNow = at[i], atrMed = median(at.slice(-100).filter(x => !isNaN(x)));
+    const slope = (e20[i] - e20[i - 10]) / (atrNow || 1);
+    const highs = c.slice(-30).map(x => x.high), lows = c.slice(-30).map(x => x.low);
+    const range = (Math.max(...highs) - Math.min(...lows)) / (atrNow || 1);
+    let label = 'No clear setup';
+    if (atrNow > atrMed * 1.5) label = 'High volatility';
+    else if (atrNow < atrMed * 0.6) label = 'Low volatility';
+    else if (Math.abs(slope) > 1.5 && Math.sign(e20[i] - e50[i]) === Math.sign(slope)) label = 'Trending';
+    else if (range < 6) label = 'Consolidating';
+    if ((r[i] > 75 && slope < 0.3) || (r[i] < 25 && slope > -0.3)) label = 'Potential reversal';
+    return { label, trend: slope > 0.5 ? 'Up' : slope < -0.5 ? 'Down' : 'Flat', rsi: r[i], atr: atrNow, atrRatio: atrNow / atrMed, slope };
+  }
+
+  // ---------- strategies (tick level, no look-ahead) ----------
+  // Each strategy exposes signal(ctx,i) using only prices[0..i]; entry fills at
+  // prices[i+1] (the next tick), so the signal tick's info is all that is used.
+  // dir: +1 BUY, -1 SELL.  tp/sl in price points from entry. hold in ticks.
+  const STRATS = {
+    drift: {
+      name: 'Drift scalp',
+      about: 'Trades the slow drift between spikes (Crash drifts up → BUY, Boom drifts down → SELL). Enters after `wait` quiet ticks since the last spike, aims for a small target. The spike is the risk.',
+      params: { wait: 5, tp: 1, sl: 3, hold: 60 },
+      prep(ctx) { },
+      signal(ctx, i, p) { return ctx.age[i] >= p.wait ? (ctx.kind === 'crash' ? 1 : -1) : 0; }
+    },
+    due: {
+      name: 'Spike "due" counter',
+      about: 'The popular idea: after `wait` ticks without a spike, enter in the spike direction expecting one soon. Included so the data can confirm or reject it.',
+      params: { wait: 200, tp: 8, sl: 3, hold: 30 },
+      prep() { },
+      signal(ctx, i, p) { return ctx.age[i] === p.wait ? (ctx.kind === 'crash' ? -1 : 1) : 0; }
+    },
+    postspike: {
+      name: 'Post-spike rebound',
+      about: 'Right after a spike, trade the drift resuming (Crash BUY / Boom SELL).',
+      params: { wait: 1, tp: 2, sl: 6, hold: 120 },
+      prep() { },
+      signal(ctx, i, p) { return ctx.age[i] === p.wait ? (ctx.kind === 'crash' ? 1 : -1) : 0; }
+    },
+    emaRsi: {
+      name: 'EMA trend + RSI pullback',
+      about: 'On rolling tick EMAs: with the drift (EMA fast above slow for Crash, below for Boom) and tick-RSI pulled back past a level, enter with the drift.',
+      params: { fast: 50, slow: 200, rsiN: 30, rsiLvl: 40, tp: 2, sl: 4, hold: 120 },
+      prep(ctx, p) { ctx.ef = ema(ctx.prices, p.fast); ctx.es = ema(ctx.prices, p.slow); ctx.r = rsi(ctx.prices, p.rsiN); },
+      signal(ctx, i, p) {
+        if (isNaN(ctx.es[i]) || isNaN(ctx.r[i])) return 0;
+        if (ctx.kind === 'crash' && ctx.ef[i] > ctx.es[i] && ctx.r[i] < p.rsiLvl) return 1;
+        if (ctx.kind === 'boom' && ctx.ef[i] < ctx.es[i] && ctx.r[i] > 100 - p.rsiLvl) return -1;
+        return 0;
+      }
+    }
+  };
+
+  function makeCtx(prices, kind, mult) {
+    const { idx } = detectSpikes(prices, kind, mult);
+    const n = prices.length, age = new Int32Array(n).fill(-1);
+    let last = -1, j = 0;
+    for (let i = 0; i < n; i++) {
+      if (j < idx.length && idx[j] === i) { last = i; j++; age[i] = 0; } else if (last >= 0) age[i] = i - last;
+    }
+    return { prices, kind, age, spikes: idx };
+  }
+
+  // Backtest on ticks [from, to). cost = spread/slippage in points per trade.
+  function backtest(prices, times, kind, key, params, opt = {}) {
+    const S = STRATS[key], p = Object.assign({}, S.params, params);
+    const from = opt.from ?? 0, to = opt.to ?? prices.length, cost = opt.cost ?? 0;
+    const ctx = opt.ctx || makeCtx(prices, kind, opt.mult ?? 12);
+    S.prep(ctx, p);
+    const trades = [];
+    let i = from;
+    while (i < to - 2) {
+      const d = S.signal(ctx, i, p);
+      if (!d) { i++; continue; }
+      const e = i + 1, entry = prices[e];
+      let exitI = -1, outcome = 'expired', pnl = 0;
+      for (let k = e + 1; k < Math.min(to, e + 1 + p.hold); k++) {
+        const move = (prices[k] - entry) * d;
+        // Order matters only if both are hit on the same tick — impossible in one price; check SL first (conservative).
+        if (move <= -p.sl) { exitI = k; outcome = 'stop'; pnl = move; break; }
+        if (move >= p.tp) { exitI = k; outcome = 'target'; pnl = move; break; }
+      }
+      if (exitI < 0) { exitI = Math.min(to - 1, e + p.hold); pnl = (prices[exitI] - entry) * d; }
+      pnl -= cost;
+      trades.push({ dir: d, entryI: e, exitI, entry, exit: prices[exitI], t0: times ? times[e] : e, t1: times ? times[exitI] : exitI, outcome, pnl });
+      i = exitI + 1; // one position at a time
+    }
+    return Object.assign({ trades, params: p, key }, metrics(trades));
+  }
+
+  function metrics(trades) {
+    const n = trades.length;
+    if (!n) return { n: 0 };
+    const wins = trades.filter(t => t.pnl > 0), losses = trades.filter(t => t.pnl <= 0);
+    const gw = sum(wins.map(t => t.pnl)), gl = -sum(losses.map(t => t.pnl));
+    let eq = 0, peak = 0, dd = 0, cw = 0, cl = 0, mcw = 0, mcl = 0; const curve = [];
+    for (const t of trades) {
+      eq += t.pnl; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); curve.push(eq);
+      if (t.pnl > 0) { cw++; cl = 0; } else { cl++; cw = 0; }
+      mcw = Math.max(mcw, cw); mcl = Math.max(mcl, cl);
+    }
+    const pn = trades.map(t => t.pnl), sd = stdev(pn), ev = mean(pn);
+    return {
+      n, wins: wins.length, losses: losses.length, winRate: wilson(wins.length, n),
+      pf: gl ? gw / gl : Infinity, net: eq, ev, evCI: [ev - 1.96 * sd / Math.sqrt(n), ev + 1.96 * sd / Math.sqrt(n)],
+      avgWin: wins.length ? gw / wins.length : 0, avgLoss: losses.length ? -gl / losses.length : 0,
+      maxDD: dd, maxConsecWins: mcw, maxConsecLosses: mcl, sharpePerTrade: sd ? ev / sd : NaN,
+      targets: trades.filter(t => t.outcome === 'target').length, stops: trades.filter(t => t.outcome === 'stop').length,
+      expired: trades.filter(t => t.outcome === 'expired').length, curve
+    };
+  }
+
+  // Break-even win rate for given average win/loss sizes.
+  const breakEven = (tp, sl) => sl / (tp + sl);
+
+  // Chronological walk-forward: grid search on train window, evaluate on next test window.
+  function walkForward(prices, times, kind, key, grid, opt = {}) {
+    const folds = opt.folds ?? 3, trainFrac = opt.trainFrac ?? 0.6, minTrades = opt.minTrades ?? 30;
+    const n = prices.length, ctx = makeCtx(prices, kind, opt.mult ?? 12);
+    const combos = cartesian(grid);
+    const seg = Math.floor(n / (folds + 1)), rows = [], oosTrades = [];
+    // anchored: train [0, k*seg), test [k*seg, (k+1)*seg)
+    for (let f = 1; f <= folds; f++) {
+      const trEnd = f * seg, teEnd = Math.min(n, (f + 1) * seg);
+      let best = null;
+      for (const c of combos) {
+        const r = backtest(prices, times, kind, key, c, { from: 0, to: trEnd, cost: opt.cost, ctx });
+        if (r.n < minTrades) continue;
+        const score = opt.objective === 'winrate' ? r.winRate.lo : r.ev;
+        if (!best || score > best.score) best = { c, score, train: r };
+      }
+      if (!best) { rows.push({ fold: f, insufficient: true }); continue; }
+      const test = backtest(prices, times, kind, key, best.c, { from: trEnd, to: teEnd, cost: opt.cost, ctx });
+      oosTrades.push(...test.trades);
+      rows.push({ fold: f, params: best.c, train: strip(best.train), test: strip(test), trainFrom: times ? times[0] : 0, trainTo: times ? times[trEnd - 1] : trEnd, testTo: times ? times[teEnd - 1] : teEnd });
+    }
+    const oos = metrics(oosTrades);
+    const lastParams = [...rows].reverse().find(r => r.params)?.params || null;
+    // Sensitivity: neighbours of the latest chosen params on the latest test window
+    let sensitivity = [];
+    if (lastParams) {
+      const f = rows.length, trEnd = f * seg, teEnd = Math.min(n, (f + 1) * seg);
+      sensitivity = combos.map(c => { const r = backtest(prices, times, kind, key, c, { from: trEnd, to: teEnd, cost: opt.cost, ctx }); return { params: c, n: r.n, ev: r.ev, winRate: r.n ? r.winRate.p : NaN }; })
+        .filter(r => r.n > 0).sort((a, b) => b.ev - a.ev);
+    }
+    const posShare = sensitivity.length ? sensitivity.filter(r => r.ev > 0).length / sensitivity.length : 0;
+    return { rows, combos: combos.length, oos: strip(oos), grade: grade(oos), lastParams, sensitivity: sensitivity.slice(0, 12), positiveShare: posShare };
+  }
+  const strip = r => { const { trades, curve, ...rest } = r; return rest; };
+  function cartesian(g) {
+    let out = [{}];
+    for (const k of Object.keys(g)) out = out.flatMap(o => g[k].map(v => Object.assign({}, o, { [k]: v })));
+    return out;
+  }
+
+  // Signal grade from out-of-sample evidence only.
+  function grade(oos) {
+    if (!oos || !oos.n) return 'No trade';
+    if (oos.n < 30) return 'Invalid';
+    // Only a positive expected value whose 95% interval stays above zero counts.
+    if (oos.evCI[0] > 0 && oos.pf > 1.3 && oos.n >= 100) return 'Strong';
+    if (oos.evCI[0] > 0) return 'Moderate';
+    if (oos.ev > 0) return 'Weak'; // positive but could be luck: not armed for live signals
+    return 'Invalid';
+  }
+
+  const api = { mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
+})(typeof self !== 'undefined' ? self : this);
