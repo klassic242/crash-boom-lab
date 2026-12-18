@@ -234,6 +234,27 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
   </div>
   <div class="mute" id="rpInfo"></div>
   <div class="card">
+    <h3 style="margin-top:0">Auto-trade your strategies</h3>
+    <p class="mute">The strategy takes its own trades as the candles play: same rules as the backtest, sized from your Risk tab. Entry, stop and target lines show while a trade is open.</p>
+    <div class="row"><label class="c"><input type="checkbox" id="rpDip" checked> Dip at level</label><label class="c"><input type="checkbox" id="rpBrk" checked> Breakout close</label><label class="c"><input type="checkbox" id="rpTlb" checked> Trendline break</label></div>
+    <div class="row">
+      <label class="f">Only take grades<select id="rpG"><option value="C">All</option><option value="B+" selected>B+ and up</option><option value="A">A and up</option><option value="A+">A+ only</option></select></label>
+      <label class="f">Test size (trades)<select id="rpN"><option value="20">20</option><option value="40" selected>40</option><option value="50">50</option><option value="80">80</option><option value="100">100</option></select></label>
+    </div>
+    <div class="row"><label class="c"><input type="checkbox" id="rpPause"> Pause when a trade opens</label></div>
+    <div class="row"><button class="pri" id="rpRunN">Jump to result</button><button id="rpRestart">Restart from start point</button></div>
+    <div id="rpScore"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Market habits</h3>
+    <div id="rpHabits"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Odds meter</h3>
+    <p class="mute">Uses only candles you've already seen. For every past candle it asks: if you'd bought (sold on Boom) at that close, did price reach your target before your stop? It uses the target and stop from Practice trade below, or 1 and 1.5 ATR if they're blank.</p>
+    <div id="rpOdds"></div>
+  </div>
+  <div class="card">
     <h3 style="margin-top:0">Practice trade</h3>
     <div class="row">
       <label class="f">Lots<input type="number" id="rpLot" step="any" value="0.2"></label>

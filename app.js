@@ -583,7 +583,7 @@ const Plan = {
         out: `Get out if an M30 body closes back ${d > 0 ? 'below' : 'above'} ${fmt(exit, 2)}.`,
         live: fired ? 'TRIGGERED on the last M30 close' : `${fmt(Math.abs(q - B1.price), 2)} pts to the level` });
     }
-    return { kind, q, h4dir, setups, spike, sq: sq && sq.ok };
+    return { kind, q, h4dir, setups, spike, sq: sq && sq.ok, drift: x.P.length > 20000 ? x.P.slice(-100000) : null };
   },
   async render(sym) {
     const el = $('#mPlan'); if (!el) return;
@@ -601,6 +601,7 @@ const Plan = {
         return `<div class="card" style="${good ? '' : 'opacity:.6'}"><div class="row" style="justify-content:space-between;margin:0"><b>${esc(u.type)}</b><span class="chip ${good ? 'g-Strong' : 'g-Invalid'}">${u.grade}${good ? '' : ' · no trade'}</span></div>
         <div class="grid" style="margin:8px 0">${[['Entry', fmt(u.entry, 2)], ['Take profit', fmt(u.tp, 2) + ` (${fmt(Math.abs(u.tp - u.entry), 2)} pts)`], ['Get out', fmt(u.exit, 2) + ` (${fmt(Math.abs(u.entry - u.exit), 2)} pts)`], ['Reward : risk', fmt(u.rr, 2)]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:17px">${v}</div></div>`).join('')}</div>
         <p style="margin:4px 0">${esc(u.trigger)}<br>${esc(u.out)}${u.tp2 ? `<br>Second target ${fmt(u.tp2, 2)}.` : ''}</p>
+        ${p.drift ? (() => { const o = Core.driftOdds(p.drift, p.kind, Math.abs(u.tp - u.entry)); return o ? `<p style="margin:4px 0">Odds the drift reaches the target before the next spike: <b>${pct(o.p)}</b> (about ${Math.round(o.ticks)} ticks of drift; spikes come every ~${Math.round(o.avgGap)} ticks on average). Break-even for this plan: ${pct(Math.abs(u.entry - u.exit) / (Math.abs(u.tp - u.entry) + Math.abs(u.entry - u.exit)))}.</p>` : ''; })() : ''}
         <p class="mute" style="margin:4px 0">Why: ${u.pts.length ? esc(u.pts.join(' · ')) : 'no confluence'} · <b>${esc(u.live)}</b></p>
         ${lot ? `<p class="mute" style="margin:4px 0">Lot at ${pctR}% of $${fmt(bal, 0)}: <b>${lot.ok ? lot.lot : 'below minimum — skip'}</b>${spikeDist ? ` (sized for a ${fmt(spikeDist, 1)}-pt spike)` : ''}</p>` : '<p class="mute" style="margin:4px 0">Set your balance in the Risk tab to see a lot size.</p>'}
         <button data-track="${k}">Track this plan</button></div>`;
@@ -786,16 +787,75 @@ const Replay = {
     let k = 200 + Math.floor(Math.random() * (this.c.length - 400));
     if ($('#rpStart').value === 'date' && $('#rpDate').value) { const t = Date.parse($('#rpDate').value + 'T00:00:00Z') / 1000, i = this.c.findIndex(x => x.time >= t); k = Math.max(200, i < 0 ? this.c.length - 1 : i); }
     this.k = k; this.pos = null; this.log = []; this.bal = riskOpt().balance;
-    this.strat = Core.levelStrategyScan(this.c, Object.assign(riskOpt(), Lv.opt(), { dir: this.kind === 'boom' ? -1 : 1, minGrade: 'B+' }));
+    this.k0 = k; this.habitsTicks = null; this.restrat();
     const rp = riskOpt(), a = Core.typicalAtr(this.c, k + 1), L = Risk.lot(rp.balance, rp.riskPct, Math.max(a * 2, 1), rp.pv, rp.minLot, rp.lotStep);
     $('#rpLot').value = L.ok ? L.lot : rp.minLot;
     this.draw(true); this.chart.timeScale().fitContent(); this.chart.timeScale().scrollToRealTime();
   },
+  restrat() {
+    if (!this.c.length) return;
+    const setups = [['rpDip', 'dip'], ['rpBrk', 'breakout'], ['rpTlb', 'trendline']].filter(([id]) => $('#' + id).checked).map(x => x[1]);
+    this.strat = setups.length ? Core.levelStrategyScan(this.c, Object.assign(riskOpt(), Lv.opt(), { dir: this.kind === 'boom' ? -1 : 1, minGrade: $('#rpG').value, setups, from: this.k0 })) : { trades: [] };
+    this.seenOpen = new Set(this.strat.trades.filter(t => t.i <= this.k).map(t => t.i)); this.reported = false;
+  },
+  habits() {
+    const el = $('#rpHabits'); if (!el || !this.c.length) return;
+    const x = Store.d[this.sym], k = this.k;
+    // spike habits need ticks: from the ticks stored on this phone (live data, not the replay date)
+    if (!this.habitsTicks && x && x.P.length > 20000) {
+      const P = x.P.slice(-150000), st = Core.spikeStudy(P, null, this.kind), dr = Core.driftOdds(P, this.kind, 1);
+      this.habitsTicks = st.insufficient ? null : { st, dr, n: P.length };
+    }
+    const h = this.habitsTicks, aNow = Core.typicalAtr(this.c.slice(Math.max(0, k - 20), k + 1)), aNorm = Core.typicalAtr(this.c, k + 1);
+    const ratio = aNow / aNorm, vol = ratio > 1.4 ? 'wilder than normal' : ratio < 0.7 ? 'quieter than normal (squeeze-like)' : 'normal';
+    const items = [['Candle size now', `${fmt(aNow, 2)} pts · ${vol}`]];
+    if (h) {
+      const perMin = h.dr ? h.dr.drift * 60 : NaN, p60 = 1 - Math.pow(1 - h.st.perTickRate, 60);
+      items.push(['Spike every', `~${Math.round(h.st.intervals.mean)} ticks (median ${Math.round(h.st.intervals.median)})`],
+        ['Spike size', `median ${fmt(h.st.magnitude.median, 2)} pts · 1 in 10 over ${fmt(h.st.magnitude.p90, 2)}`],
+        ['Drift speed', `${fmt(perMin, 2)} pts per minute between spikes`],
+        ['Spike in next minute', pct(p60)]);
+    }
+    el.innerHTML = `<div class="grid">${items.map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:16px">${v}</div></div>`).join('')}</div>` +
+      `<p class="mute" style="margin:6px 0 0">${h ? `Spike and drift numbers come from ${h.n.toLocaleString()} live ticks stored on this phone; they stay very steady over time. A spike is never "due": the chance is the same every tick.` : 'Spike and drift numbers appear once the app has stored 20,000+ live ticks for this market (keep it open, or load older ticks in Markets).'} Candle size is from the replay candles.</p>`;
+  },
+  odds() {
+    const el = $('#rpOdds'); if (!el || !this.c.length) return;
+    const k = this.k, d = this.kind === 'boom' ? -1 : 1, a = Core.typicalAtr(this.c, k + 1);
+    const so = this.strat && this.strat.trades.find(t => t.i <= k && t.exitI > k);
+    let tp = +$('#rpTp').value, sl = +$('#rpSl').value, src = 'your practice settings';
+    if (so) { tp = Math.abs(so.tp - so.entry); sl = Math.abs(so.entry - so.stop); src = 'the open strategy trade'; }
+    else if (!(tp > 0 && sl > 0)) { tp = +(1 * a).toFixed(2); sl = +(1.5 * a).toFixed(2); src = '1 / 1.5 ATR'; }
+    const o = Core.hitOdds(this.c, k, d, tp, sl, { maxHold: 48, lookback: 1000 });
+    if (!o.n) { el.innerHTML = '<span class="mute">Not enough history yet.</span>'; return; }
+    const take = o.lo > o.breakEven, maybe = o.p > o.breakEven, lot = +$('#rpLot').value || 0.2, pv = riskOpt().pv;
+    const past = this.strat ? this.strat.trades.filter(t => t.exitI <= k) : [], pw = past.filter(t => t.usd > 0).length;
+    el.innerHTML = `<div class="${take ? 'go' : maybe ? 'warn' : 'stop'}" style="margin-bottom:8px">${d > 0 ? 'Buy' : 'Sell'} for +${fmt(tp, 2)} pts with a ${fmt(sl, 2)}-pt stop: hit the target first ${pct(o.p)} of the time. You need ${pct(o.breakEven)} to break even. ${take ? 'Edge: take it.' : maybe ? 'Slightly above break-even but not proven: small size or skip.' : 'No edge here: skip it.'}</div>
+      <div class="grid">${[['Target first', `${pct(o.p)} (${pct(o.lo)}–${pct(o.hi)})`], ['Break-even', pct(o.breakEven)], ['Expected per trade', `${fmt(o.evPts, 2)} pts · $${fmt(o.evPts * lot * pv, 2)} at ${lot} lots`], ['Cases checked', `${o.wins + o.losses} past candles`]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:16px">${v}</div></div>`).join('')}</div>
+      <p class="mute" style="margin:6px 0 0">Using ${src}.${past.length ? ` Your strategy so far in this replay: ${pw}/${past.length} won (${pct(pw / past.length)}).` : ''} Spikes are inside these candles, so they're counted.</p>`;
+  },
+  score() {
+    const el = $('#rpScore'); if (!el || !this.strat) return;
+    const N = +$('#rpN').value || 40, done = this.strat.trades.filter(t => t.exitI <= this.k), w = done.filter(t => t.usd > 0).length;
+    const start = riskOpt().balance, bal = done.length ? done[done.length - 1].balAfter : start, net = bal - start;
+    const wr = Core.wilson(w, done.length), avgW = w ? done.filter(t => t.usd > 0).reduce((s, t) => s + t.usd, 0) / w : 0, l = done.length - w, avgL = l ? -done.filter(t => t.usd <= 0).reduce((s, t) => s + t.usd, 0) / l : 0;
+    const be = avgW + avgL > 0 ? avgL / (avgW + avgL) : NaN;
+    let streak = 0, worst = 0; for (const t of done) { streak = t.usd > 0 ? 0 : streak + 1; worst = Math.max(worst, streak); }
+    const total = this.strat.trades.length, open = this.strat.trades.find(t => t.i <= this.k && t.exitI > this.k);
+    const finished = done.length >= N;
+    el.innerHTML = `<div class="grid">${[['Trades', `${Math.min(done.length, N)} / ${N}`], ['Won', done.length ? `${w} (${pct(wr.p)})` : '–'], ['Balance', `$${fmt(bal, 2)}`], ['Net', `${net < 0 ? '−' : '+'}$${fmt(Math.abs(net), 2)}`]].map(([a, b]) => `<div class="kpi"><div class="l">${a}</div><div class="big" style="font-size:18px">${b}</div></div>`).join('')}</div>` +
+      (open ? `<p class="acc" style="margin:6px 0">Open: ${esc(open.type)} (${open.grade}) ${open.lot} lots @ ${fmt(open.entry, 2)} · stop ${fmt(open.stop, 2)} · target ${fmt(open.tp, 2)}</p>` : '') +
+      (finished ? (() => { const f = done.slice(0, N), fw = f.filter(t => t.usd > 0).length, fb = f[f.length - 1].balAfter, fr = Core.wilson(fw, N); return `<div class="${fb > start ? 'go' : 'stop'}">After ${N} trades: won ${fw} (${pct(fr.p)}), balance $${fmt(start, 2)} → $${fmt(fb, 2)}. Worst losing streak ${worst}. ${fb > start ? 'It made money on this stretch.' : 'It lost money on this stretch.'}</div><p class="mute">With only ${N} trades the true win rate could be anywhere from ${pct(fr.lo)} to ${pct(fr.hi)}. Restart from a different point and run it again; if it keeps winning, that means something.</p>`; })()
+        : `<p class="mute">${done.length ? `Break-even win rate with these wins and losses: ${pct(be)}. ` : ''}${total < N ? `Only ${total} trades happen from this start point to the end of the data. Pick an earlier start, or loosen the grade filter.` : ''}</p>`);
+    if (finished && !this.reported) { this.reported = true; this.pause(); }
+  },
   draw(full) {
     const c = this.c, k = this.k; if (!c.length) return;
     if (full) this.series.setData(c.slice(Math.max(0, k - 300), k + 1)); else this.series.update(c[k]);
-    if (full || k % 3 === 0) this.overlays();
-    this.markers(); this.posText();
+    const ev = this.strat && this.strat.trades.some(t => t.i === k || t.exitI === k);
+    if (full || ev || k % 3 === 0) this.overlays();
+    this.markers(); this.posText(); this.score(); if (full || k % 2 === 0 || (this.strat && this.strat.trades.some(t => t.i === k || t.exitI === k))) this.odds(); if (full || k % 10 === 0) this.habits();
+    if (this.strat && this.timer && $('#rpPause').checked) { const nt = this.strat.trades.find(t => t.i === k && !this.seenOpen.has(t.i)); if (nt) { this.seenOpen.add(nt.i); this.pause(); toast(`${nt.type} (${nt.grade}) opened`); } }
     $('#rpInfo').textContent = `${App.info(this.sym).name} · candle ${k - 199} · ${ts(c[k].time)} · close ${fmt(c[k].close, 3)}`;
   },
   overlays() {
@@ -812,6 +872,8 @@ const Replay = {
       const l = this.chart.addLineSeries({ color: T.type === 'R' ? '#ff8a3d' : '#3dd6ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       l.setData([{ time: c[T.i].time, value: T.p0 }, { time: c[k].time, value: T.at(k) }]); this.tls.push(l);
     }
+    const so = this.strat && $('#rpSt').checked && this.strat.trades.find(t => t.i <= k && t.exitI > k);
+    if (so) { this.plines.push(this.series.createPriceLine({ price: so.entry, color: '#f5c542', lineWidth: 1, title: 'Strategy entry' })); this.plines.push(this.series.createPriceLine({ price: so.stop, color: '#ff5c6c', lineWidth: 1, lineStyle: 1, title: 'Strategy stop' })); this.plines.push(this.series.createPriceLine({ price: so.tp, color: '#2ecc8f', lineWidth: 1, lineStyle: 1, title: 'Strategy target' })); }
     if (this.pos) { this.plines.push(this.series.createPriceLine({ price: this.pos.entry, color: '#e6edf3', lineWidth: 1, title: 'You' })); if (this.pos.sl) this.plines.push(this.series.createPriceLine({ price: this.pos.sl, color: '#ff5c6c', lineWidth: 1, title: 'SL' })); if (this.pos.tp) this.plines.push(this.series.createPriceLine({ price: this.pos.tp, color: '#2ecc8f', lineWidth: 1, title: 'TP' })); }
   },
   markers() {
@@ -862,6 +924,16 @@ const Replay = {
     $('#rpSpeed').onchange = () => { if (this.timer) { this.pause(); this.play(); } };
     ['rpLv', 'rpTl', 'rpSt'].forEach(id => ($('#' + id).onchange = () => { if (this.c.length) { this.overlays(); this.markers(); } }));
     $('#rpBuy').onclick = () => this.open(1); $('#rpSell').onclick = () => this.open(-1); $('#rpClose').onclick = () => this.close(null, 'closed by you');
+    ['rpDip', 'rpBrk', 'rpTlb', 'rpG'].forEach(id => ($('#' + id).onchange = () => { this.restrat(); if (this.c.length) this.draw(true); }));
+    $('#rpN').onchange = () => { this.reported = false; this.score(); };
+    ['rpTp', 'rpSl', 'rpLot'].forEach(id => $('#' + id).addEventListener('input', () => this.odds()));
+    $('#rpRunN').onclick = () => {
+      if (!this.c.length) { toast('Load candles first.'); return; }
+      this.pause(); const N = +$('#rpN').value || 40, tr = this.strat.trades;
+      const target = tr.length >= N ? tr[N - 1].exitI : (tr.length ? tr[tr.length - 1].exitI : this.c.length - 1);
+      this.k = Math.max(this.k, Math.min(target, this.c.length - 1)); this.draw(true);
+    };
+    $('#rpRestart').onclick = () => { if (!this.c.length) return; this.pause(); this.k = this.k0; this.pos = null; this.log = []; this.bal = riskOpt().balance; this.restrat(); this.draw(true); };
     $('#lsRun').onclick = () => LS.run();
     $('#lsReplay').onclick = () => { $('#rpSym').value = $('#bSym').value; $('#rpTf').value = $('#lsTf').value; UI.show('replay'); this.load($('#bSym').value, +$('#lsTf').value); };
   }

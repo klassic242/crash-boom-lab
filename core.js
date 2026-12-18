@@ -629,6 +629,36 @@
     return Object.assign(m, { trades, equity: curve, endBalance: bal, startBalance: opt.balance ?? 1000, maxDDPct: maxDD, skippedTooSmall: skipped, blown: bal <= 0 });
   }
 
-  const api = { levelStrategyScan, squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
+  // ---------- odds meter ----------
+  // Empirical: from candles before index k only, if you had entered at each past close,
+  // how often did price reach +tp before -sl (stop checked first) within maxHold candles?
+  function hitOdds(c, k, dir, tp, sl, opt = {}) {
+    const hold = opt.maxHold ?? 48, look = opt.lookback ?? 1000;
+    let win = 0, loss = 0, open = 0;
+    for (let j = Math.max(1, k - look); j <= k - 1; j++) {
+      const e = c[j].close; let out = 0;
+      for (let t = j + 1; t <= Math.min(k, j + hold); t++) {
+        const lo = dir > 0 ? (c[t].low - e) * dir : (c[t].high - e) * dir, hi = dir > 0 ? (c[t].high - e) * dir : (c[t].low - e) * dir;
+        if (lo <= -sl) { out = -1; break; }
+        if (hi >= tp) { out = 1; break; }
+      }
+      if (out > 0) win++; else if (out < 0) loss++; else open++;
+    }
+    const w = wilson(win, win + loss), be = sl / (tp + sl);
+    return Object.assign(w, { wins: win, losses: loss, unresolved: open, breakEven: be, evPts: (win + loss) ? w.p * tp - (1 - w.p) * sl : NaN });
+  }
+  // Theoretical for Crash/Boom drift trades: chance the drift covers `pts` before the
+  // next spike, if spikes have no memory. Needs the per-tick spike rate and drift per tick.
+  function driftOdds(prices, kind, pts, mult = 12) {
+    const st = detectSpikes(prices, kind, mult); if (st.idx.length < 5) return null;
+    const isS = new Set(st.idx); let sum = 0, n = 0;
+    for (let i = 1; i < prices.length; i++) if (!isS.has(i)) { sum += prices[i] - prices[i - 1]; n++; }
+    const drift = Math.abs(sum / n), rate = st.idx.length / (prices.length - 1);
+    if (!(drift > 0)) return null;
+    const ticks = pts / drift;
+    return { p: Math.pow(1 - rate, ticks), ticks, drift, rate, avgGap: 1 / rate };
+  }
+
+  const api = { hitOdds, driftOdds, levelStrategyScan, squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof self !== 'undefined' ? self : this);
