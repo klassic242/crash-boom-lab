@@ -129,6 +129,19 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <div class="row" style="margin-top:8px"><button class="pri" id="bRun">Run backtest</button><button id="bCompare">Compare all strategies</button><button id="bCsv">Export trades CSV</button></div>
   </div>
   <div id="bOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Your level strategies, with risk</h3>
+    <p class="mute">Dip at a wick level that closes back on the right side, breakout body close through a level, and counter-trendline break. Crash buys, Boom sells. Lines are rebuilt as the test walks forward, every trade is sized from the Risk tab (balance, risk %, $ per point, minimum lot) and compounds, and spikes through a stop fill at the worst price of that candle.</p>
+    <div class="row">
+      <label class="f">Timeframe<select id="lsTf"><option value="300">M5</option><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option></select></label>
+      <label class="f">Only take grades<select id="lsG"><option value="C">All</option><option value="B+" selected>B+ and up</option><option value="A">A and up</option><option value="A+">A+ only</option></select></label>
+      <label class="f">Max hold (candles)<input type="number" id="lsHold" value="48" min="1"></label>
+    </div>
+    <div class="row"><label class="c"><input type="checkbox" id="lsDip" checked> Dip at level</label><label class="c"><input type="checkbox" id="lsBrk" checked> Breakout close</label><label class="c"><input type="checkbox" id="lsTl" checked> Trendline break</label></div>
+    <div class="mute" id="lsRisk"></div>
+    <div class="row" style="margin-top:8px"><button class="pri" id="lsRun">Backtest my levels</button><button id="lsReplay">Watch it in Replay</button></div>
+  </div>
+  <div id="lsOut"></div>
 </section>
 
 <section class="tab" id="t-stats">
@@ -195,7 +208,41 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
       <label class="f">Trade result ($, minus for a loss)<input type="number" id="dAmt" step="any"></label>
       <button class="pri" id="dAdd">Log trade</button><button id="dReset">New day</button>
     </div>
+    <div class="row"><label class="f">Cool-down after a loss (minutes)<input type="number" id="dCool" value="15" min="0"></label></div>
+    <div id="dLots"></div>
     <div id="dOut"></div>
+  </div>
+</section>
+
+<section class="tab" id="t-replay">
+  <h2>Replay</h2>
+  <p class="mute">Real Deriv candles played forward one at a time. Lines are drawn only from candles you've already seen, and strategy results show only once they've happened.</p>
+  <div class="row">
+    <select id="rpSym" aria-label="Market"></select>
+    <select id="rpTf" aria-label="Timeframe"><option value="300">M5</option><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option></select>
+    <select id="rpStart" aria-label="Start"><option value="random">Random point</option><option value="date">From a date</option></select>
+    <input type="date" id="rpDate" aria-label="Start date">
+    <button class="pri" id="rpLoad">Load</button>
+  </div>
+  <div class="card" style="padding:6px"><div id="rpChart" style="height:46vh;min-height:280px"></div></div>
+  <div class="row">
+    <button id="rpBack" aria-label="Step back">◀ Back</button><button class="pri" id="rpPlay">Play</button><button id="rpStep" aria-label="Step forward">Step ▶</button>
+    <select id="rpSpeed" aria-label="Speed"><option value="1">1 candle/s</option><option value="3" selected>3/s</option><option value="8">8/s</option><option value="20">20/s</option></select>
+  </div>
+  <div class="row">
+    <label class="c"><input type="checkbox" id="rpLv" checked> Wick levels</label><label class="c"><input type="checkbox" id="rpTl" checked> Trendlines</label><label class="c"><input type="checkbox" id="rpSt" checked> Strategy trades</label>
+  </div>
+  <div class="mute" id="rpInfo"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Practice trade</h3>
+    <div class="row">
+      <label class="f">Lots<input type="number" id="rpLot" step="any" value="0.2"></label>
+      <label class="f">Stop (points, blank = none)<input type="number" id="rpSl" step="any"></label>
+      <label class="f">Target (points, blank = none)<input type="number" id="rpTp" step="any"></label>
+    </div>
+    <div class="row"><button id="rpBuy" style="background:#15402e;border-color:#1f6a43">Buy</button><button id="rpSell" style="background:#3a1a20;border-color:#7a2430">Sell</button><button id="rpClose">Close</button></div>
+    <div id="rpPos" class="big" style="font-size:18px"></div>
+    <div id="rpLog"></div>
   </div>
 </section>
 <section class="tab" id="t-set">
@@ -249,7 +296,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
 </main>
 
 <nav id="nav">
-  <button data-t="dash" class="on">Dashboard</button><button data-t="markets">Markets</button><button data-t="scan">Scanner</button><button data-t="strat">Strategies</button><button data-t="bt">Backtest</button><button data-t="stats">Statistics</button><button data-t="risk">Risk</button><button data-t="set">Settings</button>
+  <button data-t="dash" class="on">Dashboard</button><button data-t="markets">Markets</button><button data-t="scan">Scanner</button><button data-t="strat">Strategies</button><button data-t="bt">Backtest</button><button data-t="stats">Statistics</button><button data-t="replay">Replay</button><button data-t="risk">Risk</button><button data-t="set">Settings</button>
 </nav>
 <div id="toast"></div>
 

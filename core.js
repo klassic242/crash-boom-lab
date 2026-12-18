@@ -559,6 +559,76 @@
       verdict: s.n < 20 ? 'Not enough squeeze breakouts yet' : z.p < 0.05 && s.p > p.p ? 'Squeeze breakouts run more often than ordinary breakouts' : 'Squeezes give no extra edge over ordinary breakouts' };
   }
 
-  const api = { squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
+  // ---------- level strategies on candles, with risk-based sizing in dollars ----------
+  // Walks forward candle by candle. Levels/trendlines are rebuilt every `rebuild` candles
+  // from candles that have already closed. A signal on candle j fills at candle j+1's open.
+  // Stop is checked before target inside a candle (conservative). If a candle drops more
+  // than 1 ATR through the stop (a spike), the fill is the candle's extreme, not the stop.
+  // opt: setups ['dip','breakout','trendline'], dir (+1 Crash buys / -1 Boom sells),
+  //      balance, riskPct, pv ($ per point per lot), minLot, lotStep, maxHold, minGrade
+  function levelStrategyScan(c, opt = {}) {
+    const d = opt.dir ?? 1, setups = opt.setups ?? ['dip', 'breakout', 'trendline'], step = opt.rebuild ?? 5;
+    const pv = opt.pv ?? 1, minLot = opt.minLot ?? 0.2, lotStep = opt.lotStep ?? 0.01, maxHold = opt.maxHold ?? 48;
+    const order = ['C', 'B', 'B+', 'A', 'A+'], minG = order.indexOf(opt.minGrade ?? 'C');
+    const start = Math.max(150, opt.from ?? 150), end = Math.min(c.length - 1, opt.to ?? c.length - 1);
+    let bal = opt.balance ?? 1000, peak = bal, maxDD = 0, levels = [], lines = [], a = 1, pos = null, skipped = 0;
+    const trades = [], curve = [], ema50 = ema(c.map(x => x.close), 50);
+    const grade = (L, extra) => {
+      let n = extra || 0;
+      if (L.touches >= 5) n++; if (L.touches >= 8) n++;
+      if (ema50[jNow] && ema50[jNow - 5] && (ema50[jNow] - ema50[jNow - 5]) * d > 0) n++;
+      if (lines.some(T => Math.abs(T.at(jNow) - L.price) <= 2 * L.tol)) n++;
+      return n >= 4 ? 'A+' : n === 3 ? 'A' : n === 2 ? 'B+' : n === 1 ? 'B' : 'C';
+    };
+    let jNow = start;
+    const nextBeyond = (p) => levels.filter(L => (L.price - p) * d >= a).sort((x, y) => (x.price - y.price) * d)[0];
+    for (let j = start; j < end; j++) {
+      jNow = j;
+      if ((j - start) % step === 0) { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); lines = trendLines(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); }
+      // manage open position on candle j
+      if (pos && j > pos.i) {
+        const k = c[j], lowSide = d > 0 ? k.low : k.high, highSide = d > 0 ? k.high : k.low;
+        let exit = null, why = '';
+        if ((lowSide - pos.stop) * d <= 0) { const gap = (pos.stop - lowSide) * d; exit = gap > a ? lowSide : pos.stop; why = gap > a ? 'spike through stop' : 'stop'; }
+        else if ((highSide - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
+        else if (j - pos.i >= maxHold) { exit = k.close; why = 'time'; }
+        if (exit != null) {
+          const pts = (exit - pos.entry) * d, usd = pts * pos.lot * pv; bal += usd;
+          trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, balAfter: bal, t1: k.time }));
+          pos = null; peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
+          if (bal <= 0) { bal = 0; curve.push({ time: k.time, value: bal }); break; }
+        }
+      }
+      curve.push({ time: c[j].time, value: bal });
+      if (pos || j + 1 >= end) continue;
+      // look for a new setup on the candle that just closed (j)
+      const k = c[j], p = c[j - 1]; let sig = null;
+      if (setups.includes('dip')) for (const L of levels) {
+        const touched = d > 0 ? k.low <= L.price + L.tol : k.high >= L.price - L.tol;
+        const heldClose = (k.close - L.price) * d > 0 && (p.close - L.price) * d > 0;
+        if (touched && heldClose) { const tp = nextBeyond(L.price); sig = { type: 'Dip at level', L, stop: L.price - d * (L.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade(L, 0) }; break; }
+      }
+      if (!sig && setups.includes('breakout')) for (const L of levels) {
+        if ((p.close - L.price) * d <= 0 && (k.close - L.price) * d > 0 && (k.close - k.open) * d > 0) { const tp = nextBeyond(L.price); sig = { type: 'Breakout close', L, stop: L.price - d * (L.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade(L, 0) }; break; }
+      }
+      if (!sig && setups.includes('trendline')) for (const T of lines) {
+        if (T.type !== (d > 0 ? 'R' : 'S')) continue;
+        const v0 = T.at(j - 1), v1 = T.at(j);
+        if ((p.close - v0) * d <= 0 && (k.close - v1) * d > T.tol) { const tp = nextBeyond(v1); sig = { type: 'Trendline break', L: { price: v1, tol: T.tol, touches: T.touches }, stop: v1 - d * (T.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade({ price: v1, tol: T.tol, touches: T.touches }, 1) }; break; }
+      }
+      if (!sig) continue;
+      const entry = c[j + 1].open;
+      if (sig.tp == null) sig.tp = entry + d * 2 * a;
+      if ((entry - sig.stop) * d <= 0 || (sig.tp - entry) * d <= 0) continue; // price already past stop/target at the open
+      if (order.indexOf(sig.g) < minG) continue;
+      const risk = (entry - sig.stop) * d, lot = Math.floor(bal * (opt.riskPct ?? 2) / 100 / (risk * pv) / lotStep + 1e-9) * lotStep;
+      if (lot < minLot) { skipped++; continue; }
+      pos = { i: j + 1, t0: c[j + 1].time, type: sig.type, grade: sig.g, level: sig.L.price, entry, stop: sig.stop, tp: sig.tp, lot: +lot.toFixed(4), balBefore: bal };
+    }
+    const m = metrics(trades.map(t => ({ pnl: t.usd })));
+    return Object.assign(m, { trades, equity: curve, endBalance: bal, startBalance: opt.balance ?? 1000, maxDDPct: maxDD, skippedTooSmall: skipped, blown: bal <= 0 });
+  }
+
+  const api = { levelStrategyScan, squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof self !== 'undefined' ? self : this);

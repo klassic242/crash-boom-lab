@@ -23,8 +23,18 @@ const saveS = () => save('settings', S);
 const logLines = [];
 function log(m) { logLines.unshift(new Date().toLocaleTimeString() + '  ' + m); logLines.length = Math.min(logLines.length, 80); const el = $('#log'); if (el) el.textContent = logLines.join('\n'); }
 function toast(m) { const d = document.createElement('div'); d.textContent = m; $('#toast').appendChild(d); setTimeout(() => d.remove(), 5000); }
+// Once the daily loss limit or profit target is hit, the app goes quiet until tomorrow.
+function dayLocked() {
+  try {
+    const d = load('day', null), r = load('risk', {}); if (!d || d.date !== new Date().toDateString()) return false;
+    const start = d.start || +r.rBal || 0, pnl = d.trades.reduce((a, t) => a + t.v, 0);
+    const lossCap = start * (+r.dLoss || 6) / 100, winCap = start * (+r.dWin || 20) / 100;
+    return (lossCap > 0 && -pnl >= lossCap) || (winCap > 0 && pnl >= winCap);
+  } catch { return false; }
+}
 async function notify(kind, title, body) {
-  if (!S.notify[kind]) return; // off means fully off: no pop-up in the app either
+  if (!S.notify[kind]) return;
+  if ((kind === 'sig' || kind === 'lvl') && dayLocked()) return; // off means fully off: no pop-up in the app either
   toast(title + ' — ' + body);
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -302,7 +312,7 @@ const Signals = {
     }
     st.open = st.open.filter(g => g.state !== 'closed');
     // new signals: build a small context using the incremental spike age
-    const acts = this.active(s); if (!acts.length) return;
+    const acts = dayLocked() ? [] : this.active(s); if (!acts.length) return;
     for (const a of acts) {
       if (st.open.some(g => g.key === a.key)) continue;
       const S0 = Core.STRATS[a.key], p = a.params;
@@ -331,7 +341,7 @@ const UI = {
     $('#mSym').onchange = () => Chart.draw(); $('#mTf').onchange = () => Chart.draw();
     ['iEma', 'iBb', 'iSr', 'iTl', 'iSq', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
     $('#mOlder').onclick = async e => { e.target.disabled = true; try { await App.loadOlder($('#mSym').value); } catch (er) { log(er.message); } e.target.disabled = false; Chart.draw(); };
-    Risk.bind();
+    Risk.bind(); Replay.bind();
     $('#sRun').onclick = () => Lab.run(); $('#rvRun').onclick = () => Review.run(); $('#lRun').onclick = () => Lv.test();
     $('#lvT').onchange = e => { S.lv.minT = Math.max(2, +e.target.value || 3); saveS(); Lv.cache = {}; }; $('#lvTol').onchange = e => { S.lv.tol = Math.max(0.05, +e.target.value || 0.25); saveS(); }; $('#sAll').onclick = () => Lab.all();
     $('#bStrat').onchange = () => this.bParams(); $('#bSym').onchange = () => this.bScale();
@@ -355,7 +365,7 @@ const UI = {
     const all = App.symbols.length ? App.symbols : S.selected.map(s => App.info(s));
     const sel = all.filter(x => S.selected.includes(x.symbol));
     const opts = list => list.map(x => `<option value="${esc(x.symbol)}">${esc(x.name)}</option>`).join('');
-    for (const id of ['mSym', 'sSym', 'bSym', 'vSym', 'xSym', 'rSym']) { const el = $('#' + id), v = el.value; el.innerHTML = opts(sel.length ? sel : all); if (v) el.value = v; }
+    for (const id of ['mSym', 'sSym', 'bSym', 'vSym', 'xSym', 'rSym', 'rpSym']) { const el = $('#' + id), v = el.value; el.innerHTML = opts(sel.length ? sel : all); if (v) el.value = v; }
     $('#bStrat').innerHTML = Object.entries(Core.STRATS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join('');
     this.bParams(); this.bScale();
   },
@@ -371,6 +381,8 @@ const UI = {
     if (this.tab === 'strat') this.strategies();
     if (this.tab === 'stats') Lab.sigStats();
     if (this.tab === 'risk') Risk.render();
+    if (this.tab === 'bt') { const r = riskOpt(); $('#lsRisk').textContent = `Using Risk tab: $${fmt(r.balance, 2)} balance, ${r.riskPct}% risk per trade, $${r.pv} per point per lot, minimum ${r.minLot} lot.`; }
+    if (this.tab !== 'replay') Replay.pause();
     if (this.tab === 'set') { const s = $('#xSym').value, x = Store.d[s]; $('#xInfo').textContent = x ? `${x.T.length.toLocaleString()} ticks in memory, ${ts(x.T[0])} → ${ts(x.T[x.T.length - 1])}` : ''; }
   },
   periodic() { if (this.tab === 'dash') this.dash(); if (this.tab === 'scan') this.scan(); },
@@ -575,6 +587,7 @@ const Plan = {
   },
   async render(sym) {
     const el = $('#mPlan'); if (!el) return;
+    if (dayLocked()) { el.innerHTML = '<div class="stop">You hit your daily limit. No plans or signals until tomorrow. Close MT5 for today.</div>'; return; }
     let p; try { p = await this.build(sym); } catch (e) { el.innerHTML = `<span class="mute">${esc(e.message)}</span>`; return; }
     if ($('#mSym').value !== sym) return;
     if (!p) { el.innerHTML = '<span class="mute">Waiting for prices…</span>'; return; }
@@ -719,14 +732,150 @@ const Review = {
   }
 };
 
+// ---------------- level-strategy backtest + candle replay ----------------
+const riskOpt = () => { const r = load('risk', {}); return { balance: +r.rBal || 1000, riskPct: +r.rPct || 2, pv: +r.rPv || 1, minLot: +r.rMin || 0.2, lotStep: +r.rStep || 0.01 }; };
+const LS = {
+  opts(sym) {
+    const setups = [['lsDip', 'dip'], ['lsBrk', 'breakout'], ['lsTl', 'trendline']].filter(([id]) => $('#' + id).checked).map(x => x[1]);
+    return Object.assign(riskOpt(), Lv.opt(), { dir: App.info(sym).kind === 'boom' ? -1 : 1, setups, minGrade: $('#lsG').value, maxHold: +$('#lsHold').value || 48 });
+  },
+  async run() {
+    const sym = $('#bSym').value, g = +$('#lsTf').value, btn = $('#lsRun'), o = this.opts(sym);
+    if (!o.setups.length) { toast('Pick at least one setup.'); return; }
+    btn.disabled = true; btn.textContent = 'Loading candles…';
+    try {
+      const c = (await Lv.candles(sym, g, 3, 300)).slice(0, -1);
+      if (c.length < 400) { $('#lsOut').innerHTML = '<div class="warn">Deriv returned too few candles.</div>'; return; }
+      btn.textContent = 'Testing…'; await new Promise(r => setTimeout(r, 30));
+      const r = Core.levelStrategyScan(c, o); r.c = c; r.sym = sym; r.g = g; this.last = r;
+      this.render(r, o);
+    } catch (e) { $('#lsOut').innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+    finally { btn.disabled = false; btn.textContent = 'Backtest my levels'; }
+  },
+  render(r, o) {
+    const tfn = $('#lsTf').selectedOptions[0].textContent, nm = esc(App.info(r.sym).name);
+    if (!r.n) { $('#lsOut').innerHTML = `<div class="warn">No trades on ${nm} ${tfn} with these settings${r.skippedTooSmall ? ` — ${r.skippedTooSmall} setups skipped because the balance was too small for the minimum lot at ${o.riskPct}% risk` : ''}.</div>`; return; }
+    const grp = key => { const by = {}; for (const t of r.trades) (by[t[key]] ||= []).push(t); return Object.entries(by).map(([k, a]) => `<tr><td>${esc(k)}</td><td>${a.length}${a.length < 20 ? ' <span class="mute">(small)</span>' : ''}</td><td>${pct(a.filter(t => t.usd > 0).length / a.length)}</td><td class="${a.reduce((s, t) => s + t.usd, 0) >= 0 ? 'up' : 'dn'}">$${fmt(a.reduce((s, t) => s + t.usd, 0), 2)}</td></tr>`).join(''); };
+    const head = l => `<thead><tr><th>${l}</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead>`;
+    $('#lsOut').innerHTML = `<div class="${r.endBalance > r.startBalance ? 'go' : 'stop'}">${nm} ${tfn}: $${fmt(r.startBalance, 2)} → $${fmt(r.endBalance, 2)}${r.blown ? ' (account blown)' : ''} over ${r.n} trades, ${ts(r.c[150].time)} to ${ts(r.c[r.c.length - 1].time)}.</div>
+      <div class="card"><div class="grid">${[['Win rate', `${pct(r.winRate.p)} (${pct(r.winRate.lo)}–${pct(r.winRate.hi)})`], ['Profit factor', fmt(r.pf, 2)], ['Avg win / loss', `$${fmt(r.avgWin, 2)} / $${fmt(r.avgLoss, 2)}`], ['Worst drawdown', pct(r.maxDDPct)], ['Losing streak', r.maxConsecLosses], ['Skipped (lot too small)', r.skippedTooSmall]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:17px">${v}</div></div>`).join('')}</div>
+      <p class="mute">${o.riskPct}% risk per trade, $${o.pv}/point/lot, minimum ${o.minLot} lot, grades ${esc($('#lsG').selectedOptions[0].textContent)}. Spikes through a stop fill at the candle's extreme. This tests the past; it isn't a promise.</p>
+      <h3>Balance ($)</h3>${svgLine(r.equity.map(p => p.value), '#5aa9ff')}
+      <h3>By setup</h3><table class="stack">${head('Setup')}<tbody>${grp('type')}</tbody></table>
+      <h3>By grade</h3><table class="stack">${head('Grade')}<tbody>${grp('grade')}</tbody></table>
+      <h3>Last 50 trades</h3><table class="stack"><thead><tr><th>Opened</th><th>Setup</th><th>Grade</th><th>Lots</th><th>Entry → exit</th><th>Result</th></tr></thead><tbody>${r.trades.slice(-50).reverse().map(t => `<tr><td>${ts(t.t0)}</td><td>${esc(t.type)}</td><td>${t.grade}</td><td>${t.lot}</td><td>${fmt(t.entry, 2)} → ${fmt(t.exit, 2)} (${esc(t.why)})</td><td class="${t.usd > 0 ? 'up' : 'dn'}">$${fmt(t.usd, 2)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+};
+
+const Replay = {
+  c: [], k: 0, timer: null, chart: null, series: null, plines: [], tls: [], strat: null, pos: null, log: [], bal: 0,
+  ensure() {
+    if (this.chart || !window.LightweightCharts) return !!this.chart;
+    this.chart = LightweightCharts.createChart($('#rpChart'), { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#9fb0bf' }, grid: { vertLines: { color: '#17212b' }, horzLines: { color: '#17212b' } }, timeScale: { timeVisible: true, borderColor: '#24313e' }, rightPriceScale: { borderColor: '#24313e' }, crosshair: { mode: 0 } });
+    this.series = this.chart.addCandlestickSeries({ upColor: '#2ecc8f', downColor: '#ff5c6c', wickUpColor: '#2ecc8f', wickDownColor: '#ff5c6c', borderVisible: false });
+    return true;
+  },
+  async load(sym, g) {
+    this.pause();
+    sym = sym || $('#rpSym').value; g = g || +$('#rpTf').value;
+    if (!this.ensure()) { $('#rpInfo').textContent = 'Chart library failed to load.'; return; }
+    $('#rpInfo').textContent = 'Loading candles…';
+    try { this.c = (await Lv.candles(sym, g, 3, 300)).slice(0, -1); } catch (e) { $('#rpInfo').textContent = e.message; return; }
+    if (this.c.length < 400) { $('#rpInfo').textContent = 'Too few candles from Deriv for this timeframe.'; return; }
+    this.sym = sym; this.g = g; this.kind = App.info(sym).kind;
+    let k = 200 + Math.floor(Math.random() * (this.c.length - 400));
+    if ($('#rpStart').value === 'date' && $('#rpDate').value) { const t = Date.parse($('#rpDate').value + 'T00:00:00Z') / 1000, i = this.c.findIndex(x => x.time >= t); k = Math.max(200, i < 0 ? this.c.length - 1 : i); }
+    this.k = k; this.pos = null; this.log = []; this.bal = riskOpt().balance;
+    this.strat = Core.levelStrategyScan(this.c, Object.assign(riskOpt(), Lv.opt(), { dir: this.kind === 'boom' ? -1 : 1, minGrade: 'B+' }));
+    const rp = riskOpt(), a = Core.typicalAtr(this.c, k + 1), L = Risk.lot(rp.balance, rp.riskPct, Math.max(a * 2, 1), rp.pv, rp.minLot, rp.lotStep);
+    $('#rpLot').value = L.ok ? L.lot : rp.minLot;
+    this.draw(true); this.chart.timeScale().fitContent(); this.chart.timeScale().scrollToRealTime();
+  },
+  draw(full) {
+    const c = this.c, k = this.k; if (!c.length) return;
+    if (full) this.series.setData(c.slice(Math.max(0, k - 300), k + 1)); else this.series.update(c[k]);
+    if (full || k % 3 === 0) this.overlays();
+    this.markers(); this.posText();
+    $('#rpInfo').textContent = `${App.info(this.sym).name} · candle ${k - 199} · ${ts(c[k].time)} · close ${fmt(c[k].close, 3)}`;
+  },
+  overlays() {
+    for (const p of this.plines) this.series.removePriceLine(p); this.plines = [];
+    for (const s of this.tls) this.chart.removeSeries(s); this.tls = [];
+    const c = this.c, k = this.k, last = c[k].close;
+    if ($('#rpLv').checked) {
+      const lv = Core.horizontalLevels(c, Object.assign({ to: k + 1 }, Lv.opt())).sort((x, y) => x.price - y.price);
+      const near = lv.filter(L => L.price > last).slice(0, 4).concat(lv.filter(L => L.price <= last).slice(-4));
+      for (const L of near) this.plines.push(this.series.createPriceLine({ price: L.price, color: L.price > last ? '#ff5c6c' : '#2ecc8f', lineWidth: L.touches >= 5 ? 2 : 1, lineStyle: 2, title: L.touches + 'w' }));
+    }
+    if ($('#rpTl').checked) for (const T of Core.trendLines(c, Object.assign({ to: k + 1 }, Lv.opt()))) {
+      if (T.i < k - 300) continue;
+      const l = this.chart.addLineSeries({ color: T.type === 'R' ? '#ff8a3d' : '#3dd6ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      l.setData([{ time: c[T.i].time, value: T.p0 }, { time: c[k].time, value: T.at(k) }]); this.tls.push(l);
+    }
+    if (this.pos) { this.plines.push(this.series.createPriceLine({ price: this.pos.entry, color: '#e6edf3', lineWidth: 1, title: 'You' })); if (this.pos.sl) this.plines.push(this.series.createPriceLine({ price: this.pos.sl, color: '#ff5c6c', lineWidth: 1, title: 'SL' })); if (this.pos.tp) this.plines.push(this.series.createPriceLine({ price: this.pos.tp, color: '#2ecc8f', lineWidth: 1, title: 'TP' })); }
+  },
+  markers() {
+    const k = this.k, c = this.c, t0 = c[Math.max(0, k - 300)].time, mk = [];
+    if ($('#rpSt').checked && this.strat) for (const t of this.strat.trades) {
+      if (t.i > k || c[t.i].time < t0) continue;
+      mk.push({ time: c[t.i].time, position: this.kind === 'boom' ? 'aboveBar' : 'belowBar', color: '#f5c542', shape: this.kind === 'boom' ? 'arrowDown' : 'arrowUp', text: `${t.grade} ${t.type.split(' ')[0]}` });
+      if (t.exitI <= k) mk.push({ time: c[t.exitI].time, position: 'aboveBar', color: t.usd > 0 ? '#2ecc8f' : '#ff5c6c', shape: 'circle', text: (t.usd > 0 ? '+' : '') + fmt(t.pts, 1) + 'pt' });
+    }
+    for (const t of this.log) if (t.i >= 0 && c[t.i].time >= t0 && t.i <= k) mk.push({ time: c[t.i].time, position: 'belowBar', color: '#e6edf3', shape: 'square', text: 'You ' + (t.pnl > 0 ? '+' : '') + fmt(t.pnl, 2) });
+    mk.sort((a, b) => a.time - b.time); this.series.setMarkers(mk);
+  },
+  step(n = 1) {
+    if (!this.c.length) return;
+    if (n < 0) { if (this.k > 200) { this.k--; this.draw(true); } return; }
+    if (this.k >= this.c.length - 1) { this.pause(); toast('End of the data.'); return; }
+    this.k++; this.manage(); this.draw(false);
+  },
+  manage() {
+    const p = this.pos; if (!p) return; const k = this.c[this.k], d = p.dir;
+    const low = d > 0 ? k.low : k.high, high = d > 0 ? k.high : k.low;
+    if (p.sl != null && (low - p.sl) * d <= 0) { const gap = (p.sl - low) * d, a = Core.typicalAtr(this.c, this.k + 1); this.close(gap > a ? low : p.sl, gap > a ? 'spike through stop' : 'stop'); }
+    else if (p.tp != null && (high - p.tp) * d >= 0) this.close(p.tp, 'target');
+  },
+  open(d) {
+    if (!this.c.length) return; if (this.pos) { toast('Close your open trade first.'); return; }
+    const e = this.c[this.k].close, sl = +$('#rpSl').value, tp = +$('#rpTp').value, lot = +$('#rpLot').value || 0.2;
+    this.pos = { dir: d, entry: e, lot, i: this.k, sl: sl > 0 ? e - d * sl : null, tp: tp > 0 ? e + d * tp : null };
+    this.overlays(); this.posText();
+  },
+  close(price, why = 'closed') {
+    const p = this.pos; if (!p) return; price = price ?? this.c[this.k].close;
+    const pnl = (price - p.entry) * p.dir * p.lot * riskOpt().pv; this.bal += pnl;
+    this.log.unshift({ i: this.k, dir: p.dir, entry: p.entry, exit: price, lot: p.lot, pnl, why }); this.pos = null;
+    this.overlays(); this.markers(); this.posText();
+  },
+  posText() {
+    const p = this.pos, c = this.c[this.k];
+    $('#rpPos').innerHTML = `Practice balance $${fmt(this.bal, 2)}` + (p && c ? ` · open ${p.dir > 0 ? 'BUY' : 'SELL'} ${p.lot} @ ${fmt(p.entry, 2)}: <span class="${(c.close - p.entry) * p.dir >= 0 ? 'up' : 'dn'}">$${fmt((c.close - p.entry) * p.dir * p.lot * riskOpt().pv, 2)}</span>` : '');
+    const w = this.log.filter(t => t.pnl > 0).length;
+    $('#rpLog').innerHTML = this.log.length ? `<p class="mute">${this.log.length} practice trades, ${w} won, net ${(n => (n < 0 ? '−$' : '$') + fmt(Math.abs(n), 2))(this.log.reduce((s, t) => s + t.pnl, 0))}</p><table class="stack"><thead><tr><th>Side</th><th>Lots</th><th>Entry → exit</th><th>Why</th><th>P/L</th></tr></thead><tbody>${this.log.slice(0, 10).map(t => `<tr><td>${t.dir > 0 ? 'BUY' : 'SELL'}</td><td>${t.lot}</td><td>${fmt(t.entry, 2)} → ${fmt(t.exit, 2)}</td><td>${esc(t.why)}</td><td class="${t.pnl > 0 ? 'up' : 'dn'}">$${fmt(t.pnl, 2)}</td></tr>`).join('')}</tbody></table>` : '';
+  },
+  play() { if (this.timer) return this.pause(); if (!this.c.length) return; $('#rpPlay').textContent = 'Pause'; this.timer = setInterval(() => this.step(1), 1000 / (+$('#rpSpeed').value || 3)); },
+  pause() { clearInterval(this.timer); this.timer = null; const b = $('#rpPlay'); if (b) b.textContent = 'Play'; },
+  bind() {
+    $('#rpLoad').onclick = () => this.load(); $('#rpPlay').onclick = () => this.play();
+    $('#rpStep').onclick = () => { this.pause(); this.step(1); }; $('#rpBack').onclick = () => { this.pause(); this.step(-1); };
+    $('#rpSpeed').onchange = () => { if (this.timer) { this.pause(); this.play(); } };
+    ['rpLv', 'rpTl', 'rpSt'].forEach(id => ($('#' + id).onchange = () => { if (this.c.length) { this.overlays(); this.markers(); } }));
+    $('#rpBuy').onclick = () => this.open(1); $('#rpSell').onclick = () => this.open(-1); $('#rpClose').onclick = () => this.close(null, 'closed by you');
+    $('#lsRun').onclick = () => LS.run();
+    $('#lsReplay').onclick = () => { $('#rpSym').value = $('#bSym').value; $('#rpTf').value = $('#lsTf').value; UI.show('replay'); this.load($('#bSym').value, +$('#lsTf').value); };
+  }
+};
+
 // ---------------- risk: lot size, compounding, daily stop ----------------
 const Risk = {
-  ids: ['rBal', 'rPct', 'rStop', 'rTp', 'rPv', 'rMin', 'rStep', 'rWin', 'dLoss', 'dWin'],
+  ids: ['rBal', 'rPct', 'rStop', 'rTp', 'rPv', 'rMin', 'rStep', 'rWin', 'dLoss', 'dWin', 'dCool'],
   bind() {
     const saved = load('risk', {});
     for (const id of this.ids) { if (saved[id] != null) $('#' + id).value = saved[id]; $('#' + id).addEventListener('input', () => { this.save(); this.render(); }); }
     $('#rSym').onchange = () => { $('#rStop').value = ''; this.render(); };
-    $('#dAdd').onclick = () => { const v = +$('#dAmt').value; if (!isFinite(v) || !v) return; const d = this.day(); d.trades.push({ t: Date.now(), v }); save('day', d); $('#dAmt').value = ''; this.render(); };
+    $('#dAdd').onclick = () => { const v = +$('#dAmt').value; if (!isFinite(v) || !v) return; const d = this.day(); d.trades.push({ t: Date.now(), v }); save('day', d);
+      if (v < 0) { const m = +$('#dCool').value || 0; if (m > 0) { clearTimeout(this.coolT); this.coolT = setTimeout(() => notify('conn', 'Cool-down over', 'You can trade again. Same lot size or smaller.'), m * 60000); } } $('#dAmt').value = ''; this.render(); };
     $('#dReset').onclick = () => { save('day', { date: new Date().toDateString(), start: +$('#rBal').value || 0, trades: [] }); this.render(); };
   },
   save() { const o = {}; for (const id of this.ids) o[id] = $('#' + id).value; save('risk', o); },
@@ -776,10 +925,17 @@ const Risk = {
     this.dayRender();
   },
   dayRender() {
+    clearTimeout(this.tick); this.tick = setTimeout(() => { if (UI.tab === 'risk') this.dayRender(); }, 20000);
     const d = this.day(), start = d.start || +$('#rBal').value || 0, pnl = d.trades.reduce((a, t) => a + t.v, 0);
     const lossCap = start * (+$('#dLoss').value || 0) / 100, winCap = start * (+$('#dWin').value || 0) / 100;
     const done = lossCap > 0 && -pnl >= lossCap ? 'loss' : winCap > 0 && pnl >= winCap ? 'win' : '';
-    $('#dOut').innerHTML = (done === 'loss' ? `<div class="stop">STOP. Daily loss limit hit (−$${fmt(-pnl, 2)}). Close MT5. No new deposit today.</div>` : done === 'win' ? `<div class="go">Target hit (+$${fmt(pnl, 2)}). Withdraw the profit and stop for today.</div>` : '') +
+    const lastLoss = [...d.trades].reverse().find(t => t.v < 0), coolMs = (+$('#dCool').value || 0) * 60000, left = lastLoss ? lastLoss.t + coolMs - Date.now() : 0;
+    const lastWin = d.trades.length && d.trades[d.trades.length - 1].v > 0;
+    const rk = { bal: Math.max(0, start + pnl), pct: +$('#rPct').value || 2, pv: +$('#rPv').value || 1, min: +$('#rMin').value || 0.2, step: +$('#rStep').value || 0.01 };
+    const lotFor = pts => this.lot(rk.bal, rk.pct, pts, rk.pv, rk.min, rk.step);
+    const l3 = lotFor(25), l5 = lotFor(15);
+    $('#dLots').innerHTML = `<div class="card" style="margin:8px 0 0"><b>Before your next trade</b><p style="margin:6px 0">Max lot right now: Crash 300 <b>${l3.ok ? l3.lot : 'too small'}</b> · Crash 500 <b>${l5.ok ? l5.lot : 'too small'}</b> <span class="mute">(${rk.pct}% of $${fmt(rk.bal, 2)}, sized for a 25 / 15-point spike)</span></p><p class="mute" style="margin:0">${lastWin ? 'You just won: same lot or smaller. Never bigger after a win.' : 'Put a stop-loss and take-profit on the order in MT5 before you tap Buy.'}</p></div>`;
+    $('#dOut').innerHTML = (left > 0 && done !== 'loss' ? `<div class="stop">Cool-down: ${Math.ceil(left / 60000)} min left after your last loss. No trade until then.</div>` : '') + (done === 'loss' ? `<div class="stop">STOP. Daily loss limit hit (−$${fmt(-pnl, 2)}). Close MT5. No new deposit today.</div>` : done === 'win' ? `<div class="go">Target hit (+$${fmt(pnl, 2)}). Withdraw the profit and stop for today.</div>` : '') +
       `<div class="grid">${[['Started with', '$' + fmt(start, 2)], ['Today', (pnl >= 0 ? '+$' : '−$') + fmt(Math.abs(pnl), 2)], ['Loss left before stop', '$' + fmt(Math.max(0, lossCap + pnl), 2)], ['Trades', d.trades.length]].map(([l, q]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:19px">${q}</div></div>`).join('')}</div>`;
   }
 };
@@ -1002,6 +1158,6 @@ function exportCsv(name, head, rows) {
   } catch { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast('Copied CSV to clipboard')); }
 }
 
-window.CBL = { App, Store, D, Core, Signals, Review, Plan, Lv, Risk }; // for debugging in the console
+window.CBL = { App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
 App.init();
 }
