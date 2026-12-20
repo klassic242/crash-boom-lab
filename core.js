@@ -617,11 +617,16 @@
         if ((p.close - v0) * d <= 0 && (k.close - v1) * d > T.tol) { const tp = nextBeyond(v1); sig = { type: 'Trendline break', L: { price: v1, tol: T.tol, touches: T.touches }, stop: v1 - d * (T.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade({ price: v1, tol: T.tol, touches: T.touches }, 1) }; break; }
       }
       if (!sig) continue;
+      if (opt.skipFn && opt.skipFn(j)) continue;
       const entry = c[j + 1].open;
+      if (opt.slPts > 0) sig.stop = entry - d * opt.slPts;
+      if (opt.tpPts > 0) sig.tp = entry + d * opt.tpPts;
       if (sig.tp == null) sig.tp = entry + d * 2 * a;
       if ((entry - sig.stop) * d <= 0 || (sig.tp - entry) * d <= 0) continue; // price already past stop/target at the open
       if (order.indexOf(sig.g) < minG) continue;
-      const risk = (entry - sig.stop) * d, lot = Math.floor(bal * (opt.riskPct ?? 2) / 100 / (risk * pv) / lotStep + 1e-9) * lotStep;
+      const risk = (entry - sig.stop) * d;
+      let lot = opt.lotFn ? opt.lotFn(bal, risk, Math.abs(sig.tp - entry)) : bal * (opt.riskPct ?? 2) / 100 / (risk * pv);
+      lot = Math.floor(lot / lotStep + 1e-9) * lotStep; if (opt.maxLot) lot = Math.min(lot, opt.maxLot);
       if (lot < minLot) { skipped++; continue; }
       pos = { i: j + 1, t0: c[j + 1].time, type: sig.type, grade: sig.g, level: sig.L.price, entry, stop: sig.stop, tp: sig.tp, lot: +lot.toFixed(4), balBefore: bal };
     }
@@ -684,9 +689,12 @@
       else if (pat === 'momentum') { ok = true; for (let q = 0; q < m; q++) if ((c[j - q].close - c[j - q].open) * d <= 0) { ok = false; break; } }
       if (!ok) continue;
       if (opt.atLevel && !levels.some(L => Math.abs((d > 0 ? k.low : k.high) - L.price) <= L.tol)) continue;
-      const entry = c[j + 1].open, risk = slAtr * a, lot = Math.floor(bal * (opt.riskPct ?? 2) / 100 / (risk * pv) / lotStep + 1e-9) * lotStep;
+      if (opt.skipFn && opt.skipFn(j)) continue;
+      const entry = c[j + 1].open, risk = opt.slPts > 0 ? opt.slPts : slAtr * a, tpDist = opt.tpPts > 0 ? opt.tpPts : rr * risk;
+      let lot = opt.lotFn ? opt.lotFn(bal, risk, tpDist) : bal * (opt.riskPct ?? 2) / 100 / (risk * pv);
+      lot = Math.floor(lot / lotStep + 1e-9) * lotStep; if (opt.maxLot) lot = Math.min(lot, opt.maxLot);
       if (lot < minLot) { skipped++; continue; }
-      pos = { i: j + 1, t0: c[j + 1].time, type: pat + (opt.atLevel ? ' at level' : ''), grade: '', entry, stop: entry - d * risk, tp: entry + d * rr * risk, risk, lot: +lot.toFixed(4), balBefore: bal };
+      pos = { i: j + 1, t0: c[j + 1].time, type: pat + (opt.atLevel ? ' at level' : ''), grade: '', entry, stop: entry - d * risk, tp: entry + d * tpDist, risk, lot: +lot.toFixed(4), balBefore: bal };
     }
     const mm = metrics(trades.map(t => ({ pnl: t.usd })));
     return Object.assign(mm, { open: pos, trades, endBalance: bal, startBalance: opt.balance ?? 1000, skippedTooSmall: skipped });

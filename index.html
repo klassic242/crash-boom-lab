@@ -168,6 +168,28 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <div class="row" style="margin-top:8px"><button class="pri" id="lsRun">Backtest my levels</button><button id="lsReplay">Watch it in Replay</button></div>
   </div>
   <div id="lsOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Compounding test</h3>
+    <p class="mute">Every winning trade is sized to make your chosen % of the <b>current</b> balance, so lots grow as the account grows. It uses the market and direction from the card above, Deriv's real candles, and your target and stop in points. "Evolve" breeds better entry settings and learns skip rules from the losing trades on older data, then tests them on the newest 30%.</p>
+    <div class="row">
+      <label class="f">Starting balance ($)<input type="number" id="cpBal" value="100" step="any"></label>
+      <label class="f">Gain per winning trade (%)<input type="number" id="cpGain" value="18" step="any"></label>
+      <label class="f">Lowest acceptable average per trade (%)<input type="number" id="cpMin" value="16" step="any"></label>
+    </div>
+    <div class="row">
+      <label class="f">Target (points per trade)<input type="number" id="cpTp" value="5" step="any"></label>
+      <label class="f">Stop (points per trade)<input type="number" id="cpSl" value="10" step="any"></label>
+      <label class="f">Number of trades<input type="number" id="cpN" value="20" min="1"></label>
+    </div>
+    <div class="row">
+      <label class="f">Entries from<select id="cpSrc"><option value="levels">Your levels (setups + grade above)</option><option value="pattern">Candle patterns</option></select></label>
+      <label class="f">Pattern<select id="cpPat"><option value="engulf">Engulfing</option><option value="pin">Pin bar</option><option value="momentum">Momentum</option></select></label>
+      <label class="f">Timeframe<select id="cpTf"><option value="300">M5</option><option value="900" selected>M15</option><option value="1800">M30</option></select></label>
+      <label class="f">Max lot (MT5 limit)<input type="number" id="cpMax" value="290" step="any"></label>
+    </div>
+    <div class="row"><button class="pri" id="cpRun">Run compounding test</button><button id="cpEvo">Evolve to fix mistakes</button></div>
+  </div>
+  <div id="cpOut"></div>
 </section>
 
 <section class="tab" id="t-stats">

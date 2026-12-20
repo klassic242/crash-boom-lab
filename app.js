@@ -1085,6 +1085,75 @@ const Res = {
 };
 setInterval(() => Res.auto(), 60000);
 
+// ---------------- compounding test ----------------
+const CP = {
+  user(sym) {
+    const r = riskOpt(), cost = +$('#bCost').value || +S.alCost || 0;
+    return { gainPct: +$('#cpGain').value || 18, minPct: +$('#cpMin').value || 0, tpPts: +$('#cpTp').value || 5, slPts: +$('#cpSl').value || 10, N: Math.max(1, +$('#cpN').value || 20), start: +$('#cpBal').value || 100,
+      pv: r.pv, minLot: r.minLot, lotStep: r.lotStep, maxLot: +$('#cpMax').value || 0, cost, dir: dirFor(sym, $('#lsDir').value), lv: Lv.opt() };
+  },
+  baseParams() {
+    const src = $('#cpSrc').value, tf = +$('#cpTf').value;
+    if (src === 'levels') { const m = [['lsDip', 1], ['lsBrk', 2], ['lsTl', 4]].reduce((s, [id, b]) => s + ($('#' + id).checked ? b : 0), 0) || 1; return { tf, setups: m, minGrade: $('#lsG').value, maxHold: +$('#lsHold').value || 48, slMul: 1 }; }
+    return { tf, pattern: $('#cpPat').value, momentum: 3, atLevel: 0, maxHold: 24, slMul: 1 };
+  },
+  async candles(sym, tf) { return (await Lv.candles(sym, tf, 3, 600)).slice(0, -1); },
+  explain(u) {
+    const L = u.gainPct * (u.slPts + u.cost) / Math.max(1e-9, u.tpPts - u.cost), need = (u.minPct + L) / (u.gainPct + L);
+    return { lossPct: L, needWin: need };
+  },
+  render(sym, u, title, run, base, extra) {
+    const st = Evolve.compoundStats(run.pct, u.start, u.N), ex = this.explain(u), nm = esc(App.info(sym).name);
+    const ok = st.n >= u.N && st.perTrade * 100 >= u.minPct;
+    const rows = run.trades.slice(0, u.N).map((t, i) => `<tr><td>${i + 1}</td><td>${ts(t.t0)}</td><td>${t.lot}</td><td class="${t.usd > 0 ? 'up' : 'dn'}">${t.usd > 0 ? 'win' : 'loss'} (${esc(t.why)})</td><td class="${t.usd > 0 ? 'up' : 'dn'}">${(t.usd / t.balBefore * 100).toFixed(1)}%</td><td>$${fmt(t.balAfter, 2)}</td></tr>`).join('');
+    let b = u.start; const path = [u.start].concat(run.pct.slice(0, u.N).map(x => (b = Math.max(0, b * (1 + x)))));
+    return `<div class="${ok ? 'go' : 'stop'}">${esc(title)} · ${nm}: ${st.n < u.N ? `only ${st.n} trades happened in the test period (you asked for ${u.N}). ` : ''}$${fmt(u.start, 2)} → $${fmt(st.end, 2)} over ${st.n} trades, ${st.wins} won. Average per trade: <b>${fmt(st.perTrade * 100, 1)}%</b> vs your minimum ${u.minPct}% — <b>${ok ? 'ACCEPTED' : 'NOT accepted'}</b>.</div>
+    <div class="card"><div class="grid">${[['Each win', `+${u.gainPct}%`], ['Each full stop-out', `about −${fmt(ex.lossPct, 1)}%`], ['Win rate needed for your minimum', pct(ex.needWin)], ['Lowest balance on the way', `$${fmt(st.low, 2)}`], ['Odds of blowing the account in ' + u.N + ' trades', pct(st.mcBlown)], ['Odds of ending in profit', pct(st.mcProfit)]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:17px">${v}</div></div>`).join('')}</div>
+    <p class="mute">The odds come from reshuffling this strategy's real trade results 4,000 times. Spread ${u.cost} pts counted. A spike through the stop fills at the candle's worst price, so some losses are bigger than a normal stop-out.${run.skipped ? ` ${run.skipped} setups skipped because the lot was below the minimum.` : ''}</p>
+    ${extra || ''}
+    <h3>Balance ($)</h3>${svgLine(path, '#5aa9ff')}
+    <table class="stack"><thead><tr><th>#</th><th>Opened</th><th>Lots</th><th>Result</th><th>Change</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  },
+  async run() {
+    const sym = $('#bSym').value, u = this.user(sym), p = this.baseParams(), btn = $('#cpRun'); btn.disabled = true; btn.textContent = 'Loading…';
+    try {
+      const c = await this.candles(sym, p.tf); if (c.length < 400) throw new Error('Deriv returned too few candles.');
+      const split = Math.floor(c.length * 0.7), run = Evolve.compoundRun(Core, c, $('#cpSrc').value, p, u, { from: split }, null, u.start);
+      $('#cpOut').innerHTML = this.render(sym, u, 'Your settings, newest 30% of the data', run);
+    } catch (e) { $('#cpOut').innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+    btn.disabled = false; btn.textContent = 'Run compounding test';
+  },
+  async evolve() {
+    const sym = $('#bSym').value, u = this.user(sym), src = $('#cpSrc').value, fam = src === 'levels' ? 'compLevels' : 'compPattern', btn = $('#cpEvo');
+    btn.disabled = true; btn.textContent = 'Evolving…';
+    try {
+      const byTf = {}; for (const tf of [300, 900, 1800]) byTf[tf] = await this.candles(sym, tf);
+      const F = {}, thr = {}; for (const tf in byTf) { F[tf] = Evolve.candleFeatures(byTf[tf]); thr[tf] = Evolve.thresholds(F[tf], 120, Math.floor(byTf[tf].length * 0.7)); }
+      const split = tf => Math.floor(byTf[tf].length * 0.7);
+      const trainLogs = p => byTf[p.tf].length < 400 ? [] : Evolve.compoundRun(Core, byTf[p.tf], src, p, u, { to: split(p.tf) }, null, 1000).logs;
+      const st = { pop: [{ params: this.baseParams() }] };
+      for (let g = 0; g < 12; g++) { btn.textContent = `Evolving… round ${g + 1}/12`; await new Promise(r => setTimeout(r, 10)); Evolve.generation(st, fam, trainLogs, { minTrades: 15 }); }
+      if (!st.best) throw new Error('No variant produced 15+ trades on the training data. Try a smaller target, a wider stop, or M5.');
+      let p = st.best.params;
+      // learn skip rules from the losing training trades
+      const tr = Evolve.compoundRun(Core, byTf[p.tf], src, p, u, { to: split(p.tf) }, null, 1000);
+      const X = tr.trades.map(t => Evolve.candleFeat(byTf[p.tf], F[p.tf], Math.max(1, t.i - 1))), L = X.length >= 30 ? Evolve.learnRules(X, tr.logs, 15) : { rules: [] };
+      const skip = L.rules.length ? (j => !Evolve.passRules(L.rules, Evolve.candleFeat(byTf[p.tf], F[p.tf], j))) : null;
+      const examNo = Evolve.compoundRun(Core, byTf[p.tf], src, p, u, { from: split(p.tf) }, null, u.start);
+      const examRules = skip ? Evolve.compoundRun(Core, byTf[p.tf], src, p, u, { from: split(p.tf) }, skip, u.start) : null;
+      const sNo = Evolve.compoundStats(examNo.pct, u.start, u.N), sR = examRules ? Evolve.compoundStats(examRules.pct, u.start, u.N) : null;
+      const useRules = sR && sR.n >= Math.min(u.N, 10) && sR.perTrade > sNo.perTrade, run = useRules ? examRules : examNo;
+      const base = Evolve.compoundRun(Core, byTf[this.baseParams().tf], src, this.baseParams(), u, { from: split(this.baseParams().tf) }, null, u.start), sB = Evolve.compoundStats(base.pct, u.start, u.N);
+      const tfn = { 300: 'M5', 900: 'M15', 1800: 'M30' }[p.tf];
+      const desc = src === 'levels' ? `${tfn}, ${['dip', 'breakout', 'trendline'].filter((_, i) => p.setups & (1 << i)).join(' + ')}, grade ${p.minGrade}+, out within ${Math.round(p.maxHold)} candles, stop ${fmt(u.slPts * p.slMul, 2)} pts` : `${tfn}, ${p.pattern}${p.atLevel ? ' at a level' : ''}, out within ${Math.round(p.maxHold)} candles, stop ${fmt(u.slPts * p.slMul, 2)} pts`;
+      const extra = `<p><b>What it changed:</b> ${esc(desc)}.${useRules ? ` Learned from losses: ${esc(L.rules.map(r => Evolve.describeRule(r, true)).join('; '))}.` : ''}</p><p class="mute">${st.tried} variants tried on the older 70% only. Your original settings on the same newest 30%: ${fmt(sB.perTrade * 100, 1)}% per trade, $${fmt(u.start, 2)} → $${fmt(sB.end, 2)}. Evolved: ${fmt(Evolve.compoundStats(run.pct, u.start, u.N).perTrade * 100, 1)}% per trade.</p>`;
+      const u2 = Object.assign({}, u, { slPts: u.slPts * p.slMul });
+      $('#cpOut').innerHTML = this.render(sym, u2, 'Evolved, tested on the newest 30% (never seen while evolving)', run, null, extra);
+    } catch (e) { $('#cpOut').innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+    btn.disabled = false; btn.textContent = 'Evolve to fix mistakes';
+  }
+};
+
 // ---------------- level-strategy backtest + candle replay ----------------
 const dirFor = (sym, pick) => pick === 'buy' ? 1 : pick === 'sell' ? -1 : App.info(sym).kind === 'boom' ? -1 : 1;
 const riskOpt = () => { const r = load('risk', {}); return { balance: +r.rBal || 1000, riskPct: +r.rPct || 2, pv: +r.rPv || 1, minLot: +r.rMin || 0.2, lotStep: +r.rStep || 0.01 }; };
@@ -1287,7 +1356,8 @@ const Replay = {
       this.k = Math.max(this.k, Math.min(target, this.c.length - 1)); this.draw(true);
     };
     $('#rpRestart').onclick = () => { if (!this.c.length) return; this.pause(); this.k = this.k0; this.pos = null; this.log = []; this.bal = riskOpt().balance; this.restrat(); this.draw(true); };
-    $('#lsRun').onclick = () => LS.run();
+    $('#lsRun').onclick = () => LS.run(); $('#cpRun').onclick = () => CP.run(); $('#cpEvo').onclick = () => CP.evolve();
+    $('#cpGain').addEventListener('input', () => { $('#cpMin').value = Math.max(0, (+$('#cpGain').value || 0) - 2); });
     $('#lsReplay').onclick = () => { $('#rpSym').value = $('#bSym').value; $('#rpTf').value = $('#lsTf').value; UI.show('replay'); this.load($('#bSym').value, +$('#lsTf').value); };
   }
 };
@@ -1584,6 +1654,6 @@ function exportCsv(name, head, rows) {
   } catch { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast('Copied CSV to clipboard')); }
 }
 
-window.CBL = { Today, AL, Res, App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
+window.CBL = { CP, Today, AL, Res, App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
 App.init();
 }

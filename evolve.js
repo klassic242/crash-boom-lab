@@ -15,6 +15,29 @@
     levels:    { tf: [[300, 900, 1800]], setups: [[1, 2, 3, 4, 5, 6, 7]], minGrade: [['C', 'B', 'B+', 'A', 'A+']], maxHold: [6, 96, 'log'] },
     pattern:   { tf: [[300, 900, 1800]], pattern: [['engulf', 'pin', 'momentum']], momentum: [2, 5, 'int'], atLevel: [[0, 1]], slAtr: [0.3, 3, 'log'], rr: [0.2, 3, 'log'], maxHold: [3, 60, 'log'] }
   };
+  SPACES.compLevels = { tf: [[300, 900, 1800]], setups: [[1, 2, 3, 4, 5, 6, 7]], minGrade: [['C', 'B', 'B+', 'A', 'A+']], maxHold: [3, 96, 'log'], slMul: [0.4, 3, 'log'] };
+  SPACES.compPattern = { tf: [[300, 900, 1800]], pattern: [['engulf', 'pin', 'momentum']], momentum: [2, 5, 'int'], atLevel: [[0, 1]], maxHold: [3, 60, 'log'], slMul: [0.4, 3, 'log'] };
+  // Compounding run: every winning trade is sized to make gainPct of the CURRENT balance at the target.
+  // u = { gainPct, tpPts, slPts, pv, minLot, lotStep, maxLot, cost, dir, lv }
+  function compoundRun(Core, c, src, p, u, range, skipFn, balance) {
+    const lotFn = (bal, risk, tpDist) => bal * u.gainPct / 100 / ((tpDist - (u.cost || 0)) * u.pv);
+    const base = Object.assign({}, u.lv, range, { balance, pv: u.pv, minLot: u.minLot, lotStep: u.lotStep, maxLot: u.maxLot, cost: u.cost, dir: u.dir, tpPts: u.tpPts, slPts: u.slPts * (p.slMul || 1), lotFn, skipFn });
+    const r = src === 'levels'
+      ? Core.levelStrategyScan(c, Object.assign(base, { setups: ['dip', 'breakout', 'trendline'].filter((_, i) => p.setups & (1 << i)), minGrade: p.minGrade, maxHold: Math.round(p.maxHold) }))
+      : Core.patternScan(c, Object.assign(base, { pattern: p.pattern, momentum: p.momentum, atLevel: !!p.atLevel, maxHold: Math.round(p.maxHold) }));
+    const trades = r.trades.filter(t => t.balBefore > 0);
+    return { trades, pct: trades.map(t => t.usd / t.balBefore), logs: trades.map(t => Math.log(Math.max(1e-6, 1 + t.usd / t.balBefore))), end: r.endBalance, skipped: r.skippedTooSmall };
+  }
+  function compoundStats(pct, start, N, seed = 3) {
+    const n = Math.min(N, pct.length), first = pct.slice(0, n); let bal = start, low = start;
+    for (const x of first) { bal *= 1 + x; low = Math.min(low, bal); if (bal <= 0) { bal = 0; break; } }
+    const g = n ? Math.exp(first.reduce((a, x) => a + Math.log(Math.max(1e-6, 1 + x)), 0) / n) - 1 : NaN;
+    // Monte Carlo: reshuffle the real trade results (with replacement), N trades each run
+    const r = rng(seed); let blown = 0, profit = 0; const ends = [];
+    if (pct.length >= 5) for (let k = 0; k < 4000; k++) { let b = 1; for (let i = 0; i < N; i++) { b *= 1 + pct[Math.floor(r() * pct.length)]; if (b < 0.1) { blown++; b = 0; break; } } if (b > 1) profit++; ends.push(b); }
+    ends.sort((a, b) => a - b);
+    return { n, end: bal, low, perTrade: g, wins: first.filter(x => x > 0).length, mcBlown: ends.length ? blown / 4000 : NaN, mcProfit: ends.length ? profit / 4000 : NaN, mcMedian: ends.length ? ends[2000] * start : NaN };
+  }
   const FAMILY_NAMES = { drift: 'Drift scalp', postspike: 'Post-spike rebound', due: 'Spike "due" counter', emaRsi: 'EMA trend + RSI pullback', levels: 'Your levels (dip / breakout / trendline)', pattern: 'Candle patterns' };
   const TICK_FAMILIES = ['drift', 'postspike', 'due', 'emaRsi'];
 
@@ -171,6 +194,6 @@
     return { n: m.n, winRate: m.winRate.p, winLo: m.winRate.lo, winHi: m.winRate.hi, meanR: m.ev, ciR: m.evCI, pf: m.pf, maxLosses: m.maxConsecLosses, days, posDays, avgDayPct, worstDayPct, consistent, grade };
   }
 
-  const api = { tickFeat, candleFeat, learnRules, passRules, describeRule, TICK_FEATS, CANDLE_FEATS, tickFeatures, candleFeatures, thresholds, regimeAt, regimeName, regimeTable, allowedFrom, tickParams, evalTick, evalCandle, exam, SPACES, FAMILY_NAMES, TICK_FAMILIES, generation, fitness, random, mutate, rng };
+  const api = { compoundRun, compoundStats, tickFeat, candleFeat, learnRules, passRules, describeRule, TICK_FEATS, CANDLE_FEATS, tickFeatures, candleFeatures, thresholds, regimeAt, regimeName, regimeTable, allowedFrom, tickParams, evalTick, evalCandle, exam, SPACES, FAMILY_NAMES, TICK_FAMILIES, generation, fitness, random, mutate, rng };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Evolve = api;
 })(typeof self !== 'undefined' ? self : this);
