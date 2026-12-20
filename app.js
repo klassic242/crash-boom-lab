@@ -209,12 +209,14 @@ const App = {
   },
   async discover() {
     const r = await D.send({ active_symbols: 'brief' });
-    const list = (r.active_symbols || []).map(x => ({ symbol: symOf(x), name: x.display_name || x.underlying_symbol_name || symOf(x), pip: x.pip || x.pip_size, open: x.exchange_is_open }))
-      .filter(x => x.symbol && Core.kindOf(x.symbol, x.name))
+    const raw = (r.active_symbols || []).map(x => ({ symbol: symOf(x), name: x.display_name || x.underlying_symbol_name || symOf(x), pip: x.pip || x.pip_size, open: x.exchange_is_open, market: x.market_display_name || x.market || '', sub: x.submarket_display_name || x.submarket || '' })).filter(x => x.symbol);
+    this.all = raw; save('allSymbols', raw.map(({ symbol, name, market, sub }) => ({ symbol, name, market, sub })));
+    const extra = raw.filter(x => (S.extra || []).includes(x.symbol) && !Core.kindOf(x.symbol, x.name)).map(x => Object.assign(x, { kind: null, n: 0 }));
+    const list = raw.filter(x => Core.kindOf(x.symbol, x.name))
       .map(x => Object.assign(x, { kind: Core.kindOf(x.symbol, x.name), n: +(x.name.match(/\d+/) || [0])[0] }))
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.n - b.n || a.name.localeCompare(b.name));
     if (!list.length) throw new Error('no Crash/Boom symbols in response');
-    this.symbols = list; save('symbols', list);
+    this.symbols = list.concat(extra); save('symbols', this.symbols);
     log(`Discovered ${list.length} Crash/Boom instruments: ${list.map(x => x.symbol).join(', ')}`);
   },
   info(s) { return this.symbols.find(x => x.symbol === s) || { symbol: s, name: s, kind: Core.kindOf(s, '') }; },
@@ -283,7 +285,7 @@ const Signals = {
   refreshThresholds() {
     for (const s of S.selected) {
       const x = Store.get(s); if (x.P.length < 500) continue;
-      const k = App.info(s).kind, w = x.P.slice(-20000), d = Core.detectSpikes(w, k, 12);
+      const k = App.info(s).kind; if (!k) continue; const w = x.P.slice(-20000), d = Core.detectSpikes(w, k, 12);
       const st = this.st[s] ||= { age: -1, open: [] };
       st.thr = d.threshold; st.kind = k; st.medianMove = d.medianMove;
       if (st.age < 0 && d.idx.length) st.age = w.length - 1 - d.idx[d.idx.length - 1];
@@ -367,6 +369,8 @@ const UI = {
     for (const id in nmap) $('#' + id).onchange = e => { S.notify[nmap[id]] = e.target.checked; saveS(); };
     $('#cfgUnval').onchange = e => { S.unvalidated = e.target.checked; saveS(); };
     $('#nAllow').onclick = async () => { try { const p = await Notification.requestPermission(); toast('Notifications: ' + p); } catch { toast('This browser does not support notifications here. Add to Home Screen first.'); } };
+    $('#xtSearch').oninput = () => this.settings();
+    $('#xtList').onchange = e => { const sy = e.target.dataset.x; if (!sy) return; S.extra = S.extra || []; if (e.target.checked) { if (!S.extra.includes(sy)) S.extra.push(sy); if (!S.selected.includes(sy)) S.selected.push(sy); } else { S.extra = S.extra.filter(v => v !== sy); S.selected = S.selected.filter(v => v !== sy); } saveS(); App.afterConnect(); };
     $('#cfgSyms').onchange = e => { const c = e.target; if (!c.dataset.s) return; S.selected = [...document.querySelectorAll('#cfgSyms input:checked')].map(i => i.dataset.s); saveS(); App.afterConnect(); };
     $('#xCsv').onclick = () => { const s = $('#xSym').value, x = Store.get(s); exportCsv(`${s}-ticks.csv`, ['epoch', 'time_utc', 'price', 'change'], x.T.map((t, i) => [t, new Date(t * 1000).toISOString(), x.P[i], i ? +(x.P[i] - x.P[i - 1]).toFixed(6) : ''])); };
     $('#xClear').onclick = async () => { const s = $('#xSym').value; if ($('#xClear').dataset.arm !== s) { $('#xClear').dataset.arm = s; $('#xClear').textContent = 'Tap again to delete ' + s; return; } $('#xClear').dataset.arm = ''; $('#xClear').textContent = 'Delete stored ticks'; await DB.delTicks(s); Store.d[s] = undefined; delete Store.d[s]; toast('Deleted stored ticks for ' + s); this.renderAll(); };
@@ -384,6 +388,9 @@ const UI = {
     $('#cfgEp').value = S.endpoint; $('#cfgApp').value = S.appId; $('#cfgPages').value = S.backfillPages;
     $('#nSig').checked = S.notify.sig; $('#nStrong').checked = S.notify.strong; $('#nVol').checked = S.notify.vol; $('#nConn').checked = S.notify.conn; $('#nLvl').checked = S.notify.lvl; $('#nLvNear').checked = S.notify.lvNear; $('#nLvBreak').checked = S.notify.lvBreak; $('#nLvSq').checked = S.notify.lvSq;
     $('#alertSyms').innerHTML = S.selected.map(sy => `<label class="c"><input type="checkbox" data-a="${esc(sy)}" ${!S.alertSyms || S.alertSyms.includes(sy) ? 'checked' : ''}> ${esc(App.info(sy).name)}</label>`).join(''); $('#lvT').value = S.lv.minT; $('#lvTol').value = S.lv.tol; $('#cfgUnval').checked = S.unvalidated;
+    const all = App.all || load('allSymbols', []), q = ($('#xtSearch') && $('#xtSearch').value || '').toLowerCase().trim();
+    const others = all.filter(x => !Core.kindOf(x.symbol, x.name) && (!q || (x.name + ' ' + x.symbol + ' ' + x.market + ' ' + x.sub).toLowerCase().includes(q))).slice(0, 60);
+    if ($('#xtList')) $('#xtList').innerHTML = all.length ? (others.length ? others.map(x => `<label class="c"><input type="checkbox" data-x="${esc(x.symbol)}" ${(S.extra || []).includes(x.symbol) ? 'checked' : ''}> ${esc(x.name)} <span class="mute">${esc(x.market)}${x.sub ? ' · ' + esc(x.sub) : ''}</span></label>`).join('') : '<span class="mute">No match in Deriv\'s feed. Markets only on MT5 (some single stocks) can\'t be added.</span>') : '<span class="mute">Connect first to load Deriv\'s market list.</span>';
     $('#cfgSyms').innerHTML = App.symbols.length ? App.symbols.map(x => `<label class="c"><input type="checkbox" data-s="${esc(x.symbol)}" ${S.selected.includes(x.symbol) ? 'checked' : ''}> ${esc(x.name)} <span class="mute">${esc(x.symbol)}</span></label>`).join('') : '<span class="mute">Connect to discover instruments.</span>';
   },
   renderAll() {
@@ -556,17 +563,18 @@ setInterval(() => Lv.scan(), 60000); setTimeout(() => Lv.scan(), 15000);
 const Plan = {
   journal: load('journal', []),
   async build(sym) {
-    const kind = App.info(sym).kind, d = kind === 'boom' ? -1 : 1, x = Store.get(sym), q = x.P[x.P.length - 1];
+    const kind = App.info(sym).kind; let d = kind === 'boom' ? -1 : 1; const x = Store.get(sym), q = x.P[x.P.length - 1];
     if (q == null) return null;
     const map = await Lv.map(sym), m30 = await Lv.candles(sym, 1800, 1, 60), h4 = await Lv.candles(sym, 14400, 1, 600);
     if (m30.length < 140 || !map.length) return { kind, q, none: 'Not enough candle history or levels yet.' };
     const i = m30.length - 2, a = Core.typicalAtr(m30, i + 1);
     const hc = h4.slice(0, -1).map(c => c.close), e20 = Core.ema(hc, 20), e50 = Core.ema(hc, 50), n = hc.length - 1;
     const h4dir = n > 60 ? (e20[n] > e50[n] && e20[n] > e20[n - 5] ? 1 : e20[n] < e50[n] && e20[n] < e20[n - 5] ? -1 : 0) : 0;
+    if (!kind) d = h4dir || 1;
     const lines = Core.trendLines(m30, Object.assign({ to: i + 1 }, Lv.opt())), sq = Core.squeezeAt(m30, i);
     const below = map.filter(L => L.price < q).reverse(), above = map.filter(L => L.price > q);
     const zone = d > 0 ? below : above, wall = d > 0 ? above : below; // where we enter vs where we take profit
-    const st = Signals.st[sym], spike = st && st.thr ? Core.spikeStudy(x.P.slice(-50000), null, kind).magnitude : null;
+    const st = Signals.st[sym], spike = kind && st && st.thr ? Core.spikeStudy(x.P.slice(-50000), null, kind).magnitude : null;
     const conf = (L, extra) => {
       const pts = [];
       if (L.touches >= 5) pts.push(`${L.touches} wicks`);
@@ -596,7 +604,7 @@ const Plan = {
         out: `Get out if an M30 body closes back ${d > 0 ? 'below' : 'above'} ${fmt(exit, 2)}.`,
         live: fired ? 'TRIGGERED on the last M30 close' : `${fmt(Math.abs(q - B1.price), 2)} pts to the level` });
     }
-    return { kind, q, h4dir, setups, spike, sq: sq && sq.ok, drift: x.P.length > 20000 ? x.P.slice(-100000) : null };
+    return { kind, d, q, h4dir, setups, spike, sq: sq && sq.ok, drift: kind && x.P.length > 20000 ? x.P.slice(-100000) : null };
   },
   async render(sym) {
     const el = $('#mPlan'); if (!el) return;
@@ -607,7 +615,7 @@ const Plan = {
     if (p.none) { el.innerHTML = `<span class="mute">${esc(p.none)}</span>`; return; }
     const rk = load('risk', {}), bal = +rk.rBal || 0, pctR = +rk.rPct || 2, pv = +rk.rPv || 1, min = +rk.rMin || 0.2, step = +rk.rStep || 0.01;
     const spikeDist = p.spike ? p.spike.median : null;
-    el.innerHTML = `<p class="mute">H4 trend: <b>${p.h4dir > 0 ? 'up' : p.h4dir < 0 ? 'down' : 'flat'}</b>${p.sq ? ' · M30 is in a squeeze' : ''}. ${p.kind === 'crash' ? 'Buying the drift' : 'Selling the drift'}. These are plans from your levels, not validated signals.</p>` +
+    el.innerHTML = `<p class="mute">H4 trend: <b>${p.h4dir > 0 ? 'up' : p.h4dir < 0 ? 'down' : 'flat'}</b>${p.sq ? ' · M30 is in a squeeze' : ''}. ${p.kind === 'crash' ? 'Buying the drift' : p.kind === 'boom' ? 'Selling the drift' : `Following the H4 trend: ${p.d > 0 ? 'buys' : 'sells'}`}. These are plans from your levels, not validated signals.</p>` +
       p.setups.map((u, k) => {
         const good = ['A+', 'A', 'B+'].includes(u.grade), riskPts = Math.max(Math.abs(u.entry - u.exit), spikeDist || 0);
         const lot = bal > 0 ? Risk.lot(bal, pctR, riskPts, pv, min, step) : null;
@@ -1078,11 +1086,12 @@ const Res = {
 setInterval(() => Res.auto(), 60000);
 
 // ---------------- level-strategy backtest + candle replay ----------------
+const dirFor = (sym, pick) => pick === 'buy' ? 1 : pick === 'sell' ? -1 : App.info(sym).kind === 'boom' ? -1 : 1;
 const riskOpt = () => { const r = load('risk', {}); return { balance: +r.rBal || 1000, riskPct: +r.rPct || 2, pv: +r.rPv || 1, minLot: +r.rMin || 0.2, lotStep: +r.rStep || 0.01 }; };
 const LS = {
   opts(sym) {
     const setups = [['lsDip', 'dip'], ['lsBrk', 'breakout'], ['lsTl', 'trendline']].filter(([id]) => $('#' + id).checked).map(x => x[1]);
-    return Object.assign(riskOpt(), Lv.opt(), { cost: +$('#bCost').value || +S.alCost || 0, dir: App.info(sym).kind === 'boom' ? -1 : 1, setups, minGrade: $('#lsG').value, maxHold: +$('#lsHold').value || 48 });
+    return Object.assign(riskOpt(), Lv.opt(), { cost: +$('#bCost').value || +S.alCost || 0, dir: dirFor(sym, $('#lsDir').value), setups, minGrade: $('#lsG').value, maxHold: +$('#lsHold').value || 48 });
   },
   async run() {
     const sym = $('#bSym').value, g = +$('#lsTf').value, btn = $('#lsRun'), o = this.opts(sym);
@@ -1127,7 +1136,7 @@ const Replay = {
     $('#rpInfo').textContent = 'Loading candles…';
     try { this.c = (await Lv.candles(sym, g, 3, 300)).slice(0, -1); } catch (e) { $('#rpInfo').textContent = e.message; return; }
     if (this.c.length < 400) { $('#rpInfo').textContent = 'Too few candles from Deriv for this timeframe.'; return; }
-    this.sym = sym; this.g = g; this.kind = App.info(sym).kind;
+    this.sym = sym; this.g = g; this.kind = App.info(sym).kind || ($('#rpDir').value === 'sell' ? 'boom' : 'crash');
     let k = 200 + Math.floor(Math.random() * (this.c.length - 400));
     if ($('#rpStart').value === 'date' && $('#rpDate').value) { const t = Date.parse($('#rpDate').value + 'T00:00:00Z') / 1000, i = this.c.findIndex(x => x.time >= t); k = Math.max(200, i < 0 ? this.c.length - 1 : i); }
     this.k = k; this.pos = null; this.log = []; this.bal = riskOpt().balance;
@@ -1146,7 +1155,7 @@ const Replay = {
     const el = $('#rpHabits'); if (!el || !this.c.length) return;
     const x = Store.d[this.sym], k = this.k;
     // spike habits need ticks: from the ticks stored on this phone (live data, not the replay date)
-    if (!this.habitsTicks && x && x.P.length > 20000) {
+    if (!this.habitsTicks && x && x.P.length > 20000 && App.info(this.sym).kind) {
       const P = x.P.slice(-150000), st = Core.spikeStudy(P, null, this.kind), dr = Core.driftOdds(P, this.kind, 1);
       this.habitsTicks = st.insufficient ? null : { st, dr, n: P.length };
     }
@@ -1317,7 +1326,7 @@ const Risk = {
     if (!$('#rSym').value) return;
     const s = $('#rSym').value, x = Store.d[s], kind = App.info(s).kind;
     let spike = null;
-    if (x && x.P.length > 5000) { const st = Core.spikeStudy(x.P.slice(-100000), null, kind); if (!st.insufficient) spike = st; }
+    if (kind && x && x.P.length > 5000) { const st = Core.spikeStudy(x.P.slice(-100000), null, kind); if (!st.insufficient) spike = st; }
     if (spike && !$('#rStop').value) $('#rStop').value = +spike.magnitude.median.toFixed(2);
     $('#rSpike').textContent = spike ? `${App.info(s).name}: median spike ${fmt(spike.magnitude.median, 2)} pts, 1 in 10 spikes is bigger than ${fmt(spike.magnitude.p90, 2)} pts. A spike jumps straight past a normal stop, so size for the spike, not the stop.` : 'Collect ticks for this market to get its spike sizes.';
     const v = id => +$('#' + id).value, bal = v('rBal'), pct = v('rPct'), dist = v('rStop'), tp = v('rTp'), pv = v('rPv') || 1, min = v('rMin') || 0.01, step = v('rStep') || 0.01, w = Math.min(0.999, Math.max(0, v('rWin') / 100));
@@ -1439,6 +1448,7 @@ const Chart = {
 const Lab = {
   run() {
     const s = $('#sSym').value, x = Store.d[s];
+    if (!App.info(s).kind) { $('#sOut').innerHTML = '<div class="warn">The spike lab is for Crash and Boom markets.</div>'; return; }
     if (!x || x.P.length < 2000) { $('#sOut').innerHTML = '<div class="warn">Not enough ticks stored for this market yet. Let it collect, or load older history from the Markets tab.</div>'; return; }
     const r = Core.spikeStudy(x.P, x.T, App.info(s).kind, { horizon: +$('#sH').value || 20, mult: +$('#sMult').value || 12 });
     $('#sOut').innerHTML = this.render(s, r);

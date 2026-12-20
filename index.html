@@ -161,6 +161,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
       <label class="f">Timeframe<select id="lsTf"><option value="300">M5</option><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option></select></label>
       <label class="f">Only take grades<select id="lsG"><option value="C">All</option><option value="B+" selected>B+ and up</option><option value="A">A and up</option><option value="A+">A+ only</option></select></label>
       <label class="f">Max hold (candles)<input type="number" id="lsHold" value="48" min="1"></label>
+      <label class="f">Direction<select id="lsDir"><option value="auto">Auto (Crash buy, Boom sell)</option><option value="buy">Buy setups</option><option value="sell">Sell setups</option></select></label>
     </div>
     <div class="row"><label class="c"><input type="checkbox" id="lsDip" checked> Dip at level</label><label class="c"><input type="checkbox" id="lsBrk" checked> Breakout close</label><label class="c"><input type="checkbox" id="lsTl" checked> Trendline break</label></div>
     <div class="mute" id="lsRisk"></div>
@@ -274,6 +275,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <select id="rpTf" aria-label="Timeframe"><option value="300">M5</option><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option></select>
     <select id="rpStart" aria-label="Start"><option value="random">Random point</option><option value="date">From a date</option></select>
     <input type="date" id="rpDate" aria-label="Start date">
+    <select id="rpDir" aria-label="Direction for other markets"><option value="buy">Other markets: buys</option><option value="sell">Other markets: sells</option></select>
     <button class="pri" id="rpLoad">Load</button>
   </div>
   <div class="card" style="padding:6px"><div id="rpChart" style="height:46vh;min-height:280px"></div></div>
@@ -332,6 +334,10 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
   <div class="card">
     <h3 style="margin-top:0">Markets to monitor</h3>
     <div id="cfgSyms" class="grid"></div>
+    <h3>Other Deriv markets</h3>
+    <p class="mute">Anything in Deriv's live feed: stock indices, stocks, forex, and more. Levels, trendlines, Trade plan, Replay and Backtest all work on them. The spike tools and Auto-Lab's tick strategies are only for Crash and Boom. Single stocks trade only in market hours.</p>
+    <input id="xtSearch" placeholder="Search, e.g. Anthropic, US Tech 100" aria-label="Search markets" style="width:100%;margin-bottom:8px">
+    <div id="xtList" class="grid"></div>
     <div class="row" style="margin-top:8px"><label class="f">History pages to pull on first load (5,000 ticks each)<input type="number" id="cfgPages" min="1" max="40"></label></div>
   </div>
   <div class="card">
