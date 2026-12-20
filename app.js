@@ -337,9 +337,9 @@ const Signals = {
 
 // ---------------- UI ----------------
 const UI = {
-  tab: 'dash', condCache: {}, bResult: null,
+  tab: 'today', condCache: {}, bResult: null,
   bind() {
-    $('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; this.show(b.dataset.t); });
+    $('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'navMore') { const on = $('#nav').classList.toggle('more'); b.textContent = on ? 'Less ◂' : 'More ▸'; b.setAttribute('aria-expanded', on); if (on) $('#nav .adv').scrollIntoView({ inline: 'start', block: 'nearest' }); return; } this.show(b.dataset.t); });
     const h = location.hash.slice(1); if (h && $('#t-' + h)) this.show(h);
     $('#mSym').onchange = () => Chart.draw(); $('#mTf').onchange = () => Chart.draw();
     ['iEma', 'iBb', 'iSr', 'iTl', 'iSq', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
@@ -367,7 +367,7 @@ const UI = {
     $('#xCsv').onclick = () => { const s = $('#xSym').value, x = Store.get(s); exportCsv(`${s}-ticks.csv`, ['epoch', 'time_utc', 'price', 'change'], x.T.map((t, i) => [t, new Date(t * 1000).toISOString(), x.P[i], i ? +(x.P[i] - x.P[i - 1]).toFixed(6) : ''])); };
     $('#xClear').onclick = async () => { const s = $('#xSym').value; if ($('#xClear').dataset.arm !== s) { $('#xClear').dataset.arm = s; $('#xClear').textContent = 'Tap again to delete ' + s; return; } $('#xClear').dataset.arm = ''; $('#xClear').textContent = 'Delete stored ticks'; await DB.delTicks(s); Store.d[s] = undefined; delete Store.d[s]; toast('Deleted stored ticks for ' + s); this.renderAll(); };
   },
-  show(t) { this.tab = t; document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 't-' + t)); document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.t === t); if (b.dataset.t === t) b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }); history.replaceState(null, '', '#' + t); this.renderAll(); if (t === 'markets') Chart.draw(); },
+  show(t) { this.tab = t; if (document.querySelector(`#nav .adv[data-t="${t}"]`)) { $('#nav').classList.add('more'); $('#navMore').textContent = 'Less ◂'; } document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 't-' + t)); document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.t === t); if (b.dataset.t === t) b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }); history.replaceState(null, '', '#' + t); this.renderAll(); if (t === 'markets') Chart.draw(); },
   fillSelects() {
     const all = App.symbols.length ? App.symbols : S.selected.map(s => App.info(s));
     const sel = all.filter(x => S.selected.includes(x.symbol));
@@ -383,6 +383,7 @@ const UI = {
     $('#cfgSyms').innerHTML = App.symbols.length ? App.symbols.map(x => `<label class="c"><input type="checkbox" data-s="${esc(x.symbol)}" ${S.selected.includes(x.symbol) ? 'checked' : ''}> ${esc(x.name)} <span class="mute">${esc(x.symbol)}</span></label>`).join('') : '<span class="mute">Connect to discover instruments.</span>';
   },
   renderAll() {
+    if (this.tab === 'today') Today.render();
     if (this.tab === 'dash') this.dash();
     if (this.tab === 'scan') this.scan();
     if (this.tab === 'strat') this.strategies();
@@ -740,6 +741,60 @@ const Review = {
     $('#rvCsv').onclick = () => exportCsv('trade-review.csv', ['opened_utc', 'closed_utc', 'market', 'side', 'lots', 'open', 'close', 'profit', 'points', 'entry_type', 'grade', 'confluence', 'h4'], ok.map(r => [new Date(r.openT * 1000).toISOString(), new Date(r.t * 1000).toISOString(), r.name, r.dir > 0 ? 'buy' : 'sell', r.lots, r.open, r.close, r.pnl, +r.pts.toFixed(3), r.type, r.grade, r.pts.join('; '), r.h4label]));
   }
 };
+
+// ---------------- Today: plain-English summary ----------------
+const Today = {
+  busy: false, plans: {},
+  async render() {
+    if (this.busy) return; this.busy = true;
+    try {
+      // 1. Am I allowed to trade right now?
+      const d = Risk.day(), r = load('risk', {}), start = d.start || +r.rBal || 0, pnl = d.trades.reduce((a, t) => a + t.v, 0);
+      const lastLoss = [...d.trades].reverse().find(t => t.v < 0), coolLeft = lastLoss ? lastLoss.t + (+r.dCool || 15) * 60000 - Date.now() : 0;
+      const lossLeft = start * (+r.dLoss || 6) / 100 + pnl;
+      let head, cls;
+      if (D.status !== 'online') { head = 'Connecting to Deriv…'; cls = 'warn'; }
+      else if (dayLocked()) { head = pnl < 0 ? 'Stop for today. You hit your loss limit. Close MT5, come back tomorrow.' : 'Target hit. Take some profit out and stop for today.'; cls = 'stop'; }
+      else if (coolLeft > 0) { head = `Take a break: ${Math.ceil(coolLeft / 60000)} more minutes after your last loss.`; cls = 'warn'; }
+      else { head = start ? `Ready. Today: ${pnl >= 0 ? '+' : '−'}$${fmt(Math.abs(pnl), 2)}. You can lose $${fmt(Math.max(0, lossLeft), 2)} more before you stop.` : 'Ready. Set your balance in the Risk tab so I can size your trades.'; cls = 'go'; }
+      $('#tdStatus').innerHTML = `<div class="${cls}">${esc(head)}</div>`;
+      // 2. One card per market: what to do
+      const syms = (AL.syms().length ? AL.syms() : S.selected).filter(s => S.selected.includes(s));
+      const cards = [];
+      for (const sym of syms) {
+        const nm = App.info(sym).name, x = Store.d[sym], q = x && x.P.length ? x.P[x.P.length - 1] : null, kind = App.info(sym).kind;
+        const D0 = AL.data[sym]; let mood = '';
+        if (D0 && x && x.P.length > 4000) { const W = x.P.slice(-4000); mood = Evolve.regimeName(Evolve.regimeAt(Evolve.tickFeatures(W, D0.u), W.length - 1, D0.thr), false); }
+        const rk = riskOpt(), spikePts = kind === 'crash' && /300/.test(nm) ? 25 : 15, lot = Risk.lot(rk.balance, rk.riskPct, spikePts, rk.pv, rk.minLot, rk.lotStep);
+        let say = 'No trade. Wait.', why = 'Nothing lines up right now. Waiting is a position too.', kindCls = 'wait';
+        const side = kind === 'boom' ? 'SELL' : 'BUY';
+        const fresh = AL.entries.find(e => e.sym === sym && e.state === 'open' && Date.now() - e.t < 30 * 60000);
+        const sig = (Signals.st[sym] && Signals.st[sym].open || []).find(g => g.grade !== 'Unvalidated' && g.state !== 'closed');
+        if (dayLocked()) { say = 'Done for today.'; why = 'You hit your daily limit.'; }
+        else if (fresh) { say = `${fresh.side} now`; kindCls = fresh.side === 'BUY' ? 'buy' : 'sell'; why = `Proven strategy (${fresh.grade}): entry about ${fmt(fresh.entry, 2)}, stop ${fmt(fresh.stop, 2)}, target ${fmt(fresh.tp, 2)}, ${fresh.lot} lots.`; }
+        else if (sig) { say = `${sig.dir > 0 ? 'BUY' : 'SELL'} now`; kindCls = sig.dir > 0 ? 'buy' : 'sell'; why = `Proven strategy (${sig.grade}): ${sig.name}. Target +${fmt(sig.tpPts, 2)} pts, stop ${fmt(sig.slPts, 2)} pts.`; }
+        else {
+          let p = this.plans[sym]; if (!p || Date.now() - p.t > 60000) { try { p = this.plans[sym] = { t: Date.now(), v: await Plan.build(sym) }; } catch { p = null; } }
+          const best = p && p.v && p.v.setups ? p.v.setups.filter(u => ['A+', 'A', 'B+'].includes(u.grade)).sort((a, b) => ['A+', 'A', 'B+'].indexOf(a.grade) - ['A+', 'A', 'B+'].indexOf(b.grade))[0] : null;
+          if (best) {
+            const trig = /TRIGGERED|in the zone/.test(best.live);
+            say = trig ? `Possible ${side} (grade ${best.grade})` : `Get ready: ${side} near ${fmt(best.entry, 2)}`; kindCls = trig ? (side === 'BUY' ? 'buy' : 'sell') : 'wait';
+            why = `${best.type}. ${best.trigger} Target ${fmt(best.tp, 2)}, get out below ${fmt(best.exit, 2)}. From your levels, not yet proven by Auto-Lab.`;
+          }
+        }
+        cards.push(`<div class="card td ${kindCls}"><div class="row" style="justify-content:space-between;margin:0"><b>${esc(nm)}</b><span class="mute">${q != null ? q : '–'}</span></div>
+          <div class="say">${esc(say)}</div><div>${esc(why)}</div>
+          <div class="mute" style="margin-top:6px">${mood ? `Market feels: ${esc(mood)}. ` : ''}Max lot for you: ${lot.ok ? lot.lot : 'account too small for this market'}.</div></div>`);
+      }
+      $('#tdMarkets').innerHTML = cards.join('') || '<div class="card mute">Pick markets in Settings (More ▸ Settings).</div>';
+      // 3. Auto-Lab in one line
+      const st = Object.values(AL.st), tried = st.reduce((a, j) => a + (j.tried || 0), 0), live = st.filter(j => j.armed && !((j.benchedUntil || 0) > Date.now())), benched = st.filter(j => (j.benchedUntil || 0) > Date.now());
+      $('#tdLab').innerHTML = `<b>Auto-Lab</b><p style="margin:6px 0 0">${!S.alOn ? 'Switched off. Open Auto-Lab and tap Start so it keeps testing while the app is open.' : live.length ? `${live.length} strategy${live.length > 1 ? ' setups are' : ' is'} proven and sending entries: ${esc(live.map(j => `${Evolve.FAMILY_NAMES[j.fam]} on ${App.info(j.sym).name}`).join(', '))}.` : `Still learning. ${tried.toLocaleString()} ideas tested, none proven yet. That's normal early on, and it won't send entries until something passes on unseen data.`}${benched.length ? ` ${benched.length} benched for losing lately.` : ''}</p>`;
+    } catch (e) { log('Today: ' + e.message); }
+    this.busy = false;
+  }
+};
+setInterval(() => { if (UI.tab === 'today' && !document.hidden) Today.render(); }, 15000);
 
 // ---------------- Auto-Lab: evolving strategy search with an exam on unseen data ----------------
 const AL = {
@@ -1474,6 +1529,6 @@ function exportCsv(name, head, rows) {
   } catch { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast('Copied CSV to clipboard')); }
 }
 
-window.CBL = { AL, Res, App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
+window.CBL = { Today, AL, Res, App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
 App.init();
 }

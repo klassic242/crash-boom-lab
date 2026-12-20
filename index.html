@@ -51,6 +51,8 @@ nav button{flex:1 0 auto;min-width:76px;border:0;border-radius:0;background:none
 #toast div{background:#1e2a36;border:1px solid #33475a;border-radius:10px;padding:10px 12px;font-size:14px;box-shadow:0 6px 20px #0008}
 svg{display:block;width:100%}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--mute);font-size:13px}.stack td:empty{display:none}.stack td:first-child{padding-inline-start:0;font-weight:700}.stack td:first-child::before{display:none}}
+nav:not(.more) .adv{display:none}
+.td{border-left:4px solid var(--line)}.td.buy{border-left-color:var(--up)}.td.sell{border-left-color:var(--dn)}.td.wait{border-left-color:var(--acc)}.td .say{font-size:18px;font-weight:700;margin:4px 0}
 pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overflow:auto}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -60,7 +62,15 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
 <header><span class="dot" id="dot"></span><h1>Crash &amp; Boom Lab</h1><span id="status">offline</span></header>
 <main>
 
-<section class="tab on" id="t-dash">
+<section class="tab on" id="t-today">
+  <h2 id="tdHead">Today</h2>
+  <div id="tdStatus"></div>
+  <div id="tdMarkets"></div>
+  <div class="card" id="tdLab"></div>
+  <p class="mute">Plain-English summary of everything the app knows right now. Tap More at the bottom for the detailed tools.</p>
+</section>
+
+<section class="tab" id="t-dash">
   <h2>Dashboard</h2>
   <div class="grid" id="dashKpi"></div>
   <h3>Data coverage</h3>
@@ -352,7 +362,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
 </main>
 
 <nav id="nav">
-  <button data-t="dash" class="on">Dashboard</button><button data-t="auto">Auto-Lab</button><button data-t="markets">Markets</button><button data-t="scan">Scanner</button><button data-t="strat">Strategies</button><button data-t="bt">Backtest</button><button data-t="stats">Statistics</button><button data-t="research">Research</button><button data-t="replay">Replay</button><button data-t="risk">Risk</button><button data-t="set">Settings</button>
+  <button data-t="today" class="on">Today</button><button data-t="markets">Markets</button><button data-t="auto">Auto-Lab</button><button data-t="risk">Risk</button><button id="navMore" aria-expanded="false">More ▸</button><button class="adv" data-t="dash">Dashboard</button><button class="adv" data-t="scan">Scanner</button><button class="adv" data-t="strat">Strategies</button><button class="adv" data-t="bt">Backtest</button><button class="adv" data-t="stats">Statistics</button><button class="adv" data-t="research">Research</button><button class="adv" data-t="replay">Replay</button><button class="adv" data-t="set">Settings</button>
 </nav>
 <div id="toast"></div>
 
