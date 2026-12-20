@@ -584,7 +584,7 @@
     const nextBeyond = (p) => levels.filter(L => (L.price - p) * d >= a).sort((x, y) => (x.price - y.price) * d)[0];
     for (let j = start; j < end; j++) {
       jNow = j;
-      if ((j - start) % step === 0) { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); lines = trendLines(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); }
+      if (j === start || j % step === 0) { const mc = opt.cache && opt.cache[j]; if (mc) ({ a, levels, lines } = mc); else { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); lines = trendLines(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); if (opt.cache) opt.cache[j] = { a, levels, lines }; } }
       // manage open position on candle j
       if (pos && j > pos.i) {
         const k = c[j], lowSide = d > 0 ? k.low : k.high, highSide = d > 0 ? k.high : k.low;
@@ -594,7 +594,7 @@
         else if (j - pos.i >= maxHold) { exit = k.close; why = 'time'; }
         if (exit != null) {
           const pts = (exit - pos.entry) * d, usd = pts * pos.lot * pv; bal += usd;
-          trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, balAfter: bal, t1: k.time }));
+          trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / Math.max(1e-9, Math.abs(pos.entry - pos.stop)), balAfter: bal, t1: k.time }));
           pos = null; peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
           if (bal <= 0) { bal = 0; curve.push({ time: k.time, value: bal }); break; }
         }
@@ -626,7 +626,7 @@
       pos = { i: j + 1, t0: c[j + 1].time, type: sig.type, grade: sig.g, level: sig.L.price, entry, stop: sig.stop, tp: sig.tp, lot: +lot.toFixed(4), balBefore: bal };
     }
     const m = metrics(trades.map(t => ({ pnl: t.usd })));
-    return Object.assign(m, { trades, equity: curve, endBalance: bal, startBalance: opt.balance ?? 1000, maxDDPct: maxDD, skippedTooSmall: skipped, blown: bal <= 0 });
+    return Object.assign(m, { open: pos, trades, equity: curve, endBalance: bal, startBalance: opt.balance ?? 1000, maxDDPct: maxDD, skippedTooSmall: skipped, blown: bal <= 0 });
   }
 
   // ---------- odds meter ----------
@@ -659,6 +659,39 @@
     return { p: Math.pow(1 - rate, ticks), ticks, drift, rate, avgGap: 1 / rate };
   }
 
-  const api = { hitOdds, driftOdds, levelStrategyScan, squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
+  // ---------- candle pattern strategies (price action) ----------
+  // Patterns on the candle that just closed; entry at the next candle's open.
+  // Stop = slAtr x ATR beyond entry, target = rr x stop distance. Optional: only at a wick level.
+  function patternScan(c, opt = {}) {
+    const d = opt.dir ?? 1, pat = opt.pattern ?? 'engulf', slAtr = opt.slAtr ?? 1, rr = opt.rr ?? 1, hold = opt.maxHold ?? 24, m = opt.momentum ?? 3;
+    const pv = opt.pv ?? 1, minLot = opt.minLot ?? 0.2, lotStep = opt.lotStep ?? 0.01;
+    const start = Math.max(150, opt.from ?? 150), end = Math.min(c.length - 1, opt.to ?? c.length - 1);
+    let bal = opt.balance ?? 1000, pos = null, levels = [], a = 1, skipped = 0; const trades = [];
+    for (let j = start; j < end; j++) {
+      if (j === start || j % 10 === 0) { const mc = opt.cache && opt.cache['p' + j]; if (mc) ({ a, levels } = mc); else { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { to: j + 1, atr: a, minTouches: opt.minTouches ?? 3, tol: opt.tol }); if (opt.cache) opt.cache['p' + j] = { a, levels }; } }
+      if (pos && j > pos.i) {
+        const k = c[j], lo = d > 0 ? k.low : k.high, hi = d > 0 ? k.high : k.low; let exit = null, why = '';
+        if ((lo - pos.stop) * d <= 0) { const gap = (pos.stop - lo) * d; exit = gap > a ? lo : pos.stop; why = gap > a ? 'spike through stop' : 'stop'; }
+        else if ((hi - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
+        else if (j - pos.i >= hold) { exit = k.close; why = 'time'; }
+        if (exit != null) { const pts = (exit - pos.entry) * d, usd = pts * pos.lot * pv; bal += usd; trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / pos.risk, balAfter: bal, t1: k.time })); pos = null; if (bal <= 0) break; }
+      }
+      if (pos || j + 1 >= end) continue;
+      const k = c[j], p = c[j - 1], body = Math.abs(k.close - k.open), range = k.high - k.low || 1e-9;
+      let ok = false;
+      if (pat === 'engulf') ok = (k.close - k.open) * d > 0 && (p.close - p.open) * d < 0 && (k.close - p.open) * d >= 0 && (k.open - p.close) * d <= 0;
+      else if (pat === 'pin') { const tail = d > 0 ? Math.min(k.open, k.close) - k.low : k.high - Math.max(k.open, k.close); ok = tail >= 2 * body && tail >= 0.6 * range && (d > 0 ? k.close >= k.low + range / 2 : k.close <= k.high - range / 2); }
+      else if (pat === 'momentum') { ok = true; for (let q = 0; q < m; q++) if ((c[j - q].close - c[j - q].open) * d <= 0) { ok = false; break; } }
+      if (!ok) continue;
+      if (opt.atLevel && !levels.some(L => Math.abs((d > 0 ? k.low : k.high) - L.price) <= L.tol)) continue;
+      const entry = c[j + 1].open, risk = slAtr * a, lot = Math.floor(bal * (opt.riskPct ?? 2) / 100 / (risk * pv) / lotStep + 1e-9) * lotStep;
+      if (lot < minLot) { skipped++; continue; }
+      pos = { i: j + 1, t0: c[j + 1].time, type: pat + (opt.atLevel ? ' at level' : ''), grade: '', entry, stop: entry - d * risk, tp: entry + d * rr * risk, risk, lot: +lot.toFixed(4), balBefore: bal };
+    }
+    const mm = metrics(trades.map(t => ({ pnl: t.usd })));
+    return Object.assign(mm, { open: pos, trades, endBalance: bal, startBalance: opt.balance ?? 1000, skippedTooSmall: skipped });
+  }
+
+  const api = { patternScan, hitOdds, driftOdds, levelStrategyScan, squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof self !== 'undefined' ? self : this);

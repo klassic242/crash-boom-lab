@@ -176,6 +176,7 @@ const App = {
     const meta = (await DB.kvGet('meta')) || {};
     for (const s in meta) Store.get(s).earliestReached = !!meta[s].earliestReached;
     this.signals = (await DB.sigs()).sort((a, b) => b.t - a.t);
+    await Res.init(); await AL.init();
     UI.bind(); UI.fillSelects(); UI.settings();
     for (const s of S.selected) await this.loadLocal(s);
     UI.renderAll();
@@ -200,7 +201,7 @@ const App = {
       } else log('Instrument discovery failed: ' + e.message + (this.symbols.length ? ' — using saved list' : ''));
     }
     if (!S.selected.length && this.symbols.length) { S.selected = this.symbols.map(x => x.symbol); saveS(); }
-    UI.fillSelects(); UI.settings();
+    UI.fillSelects(); UI.settings(); if (UI.tab === 'auto') AL.renderMarkets();
     for (const s of S.selected) await this.loadLocal(s);
     await this.subscribeAll();
     for (const s of S.selected) this.backfill(s).catch(e => log(`Backfill ${s}: ${e.message}`));
@@ -255,7 +256,7 @@ const App = {
     x.P.push(q); x.T.push(e); x.pending.push([q, e]); x.lastTickAt = Date.now();
     if (x.T.length > MEM_CAP + 5000) { x.T = x.T.slice(-MEM_CAP); x.P = x.P.slice(-MEM_CAP); }
     Signals.onTick(s, q, e);
-    Plan.onTick(s, q, e);
+    Plan.onTick(s, q, e); AL.track(s, q);
     UI.onTick(s, q, e);
   },
   async fillGap(s, from, to) {
@@ -293,7 +294,7 @@ const Signals = {
     const out = [];
     for (const key in Core.STRATS) {
       const v = App.val[s + '|' + key];
-      if (v && v.lastParams && ['Strong', 'Moderate'].includes(v.grade)) out.push({ key, params: v.lastParams, grade: v.grade, v });
+      if (v && v.lastParams && ['Strong', 'Moderate'].includes(v.grade) && !((v.benchedUntil || 0) > Date.now())) out.push({ key, params: v.lastParams, grade: v.grade, v });
       else if (S.unvalidated) out.push({ key, params: (v && v.lastParams) || Core.STRATS[key].params, grade: 'Unvalidated', v });
     }
     return out;
@@ -322,6 +323,7 @@ const Signals = {
         c.age = { [w.length - 1]: st.age }; dir = S0.signal(c, w.length - 1, p);
       } else dir = S0.signal({ kind: st.kind, age: { [n - 1]: st.age } }, n - 1, p);
       if (!dir) continue;
+      if (a.v && a.v.allowed && a.v.thr && a.v.u) { const W = x.P.slice(-4000), F = Evolve.tickFeatures(W, a.v.u); if (!a.v.allowed.includes(Evolve.regimeAt(F, W.length - 1, a.v.thr))) continue; }
       const g = { id: s + '|' + a.key + '|' + e, sym: s, key: a.key, name: S0.name, dir, t: e, state: 'await', tpPts: p.tp, slPts: p.sl, hold: p.hold, grade: a.grade, signalPrice: q, oos: a.v && a.v.oos ? { n: a.v.oos.n, winRate: a.v.oos.winRate, ev: a.v.oos.ev, pf: a.v.oos.pf } : null, cond: UI.condCache[s] ? UI.condCache[s].label : '' };
       st.open.push(g); App.signals.unshift(g); DB.putSig(g);
       if (g.grade !== 'Unvalidated' && (!S.notify.strong || g.grade === 'Strong'))
@@ -329,7 +331,8 @@ const Signals = {
       UI.signalsChanged();
     }
   },
-  close(g, outcome, mv, e) { g.state = 'closed'; g.outcome = outcome; g.pnl = mv; g.exitT = e; DB.putSig(g); UI.signalsChanged(); }
+  close(g, outcome, mv, e) { g.state = 'closed'; g.outcome = outcome; g.pnl = mv; g.exitT = e; DB.putSig(g); UI.signalsChanged();
+    const v = App.val[g.sym + '|' + g.key]; if (v && v.source === 'Auto-Lab') AL.benchCheck(g.sym, g.key, App.signals.filter(s => s.sym === g.sym && s.key === g.key && s.outcome && s.grade !== 'Unvalidated').map(s => s.pnl / (s.slPts || 1))); }
 };
 
 // ---------------- UI ----------------
@@ -342,6 +345,10 @@ const UI = {
     ['iEma', 'iBb', 'iSr', 'iTl', 'iSq', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
     $('#mOlder').onclick = async e => { e.target.disabled = true; try { await App.loadOlder($('#mSym').value); } catch (er) { log(er.message); } e.target.disabled = false; Chart.draw(); };
     Risk.bind(); Replay.bind();
+    $('#alToggle').onclick = () => AL.toggle(); $('#alCost').onchange = e => { S.alCost = +e.target.value || 0; saveS(); };
+    $('#alMarkets').onchange = e => { const n = e.target.dataset.al; if (!n) return; S.alMarkets = [...document.querySelectorAll('#alMarkets input:checked')].map(i => i.dataset.al); saveS(); if (S.alOn) AL.ensureSubscribed(); AL.render(); };
+    $('#resRun').onclick = () => Res.run(); $('#resPred').onclick = () => Res.predict(); $('#resJson').onclick = () => Res.exportJson();
+    $('#resAuto').checked = !!S.resAuto; $('#resAuto').onchange = e => { S.resAuto = e.target.checked; saveS(); };
     $('#sRun').onclick = () => Lab.run(); $('#rvRun').onclick = () => Review.run(); $('#lRun').onclick = () => Lv.test();
     $('#lvT').onchange = e => { S.lv.minT = Math.max(2, +e.target.value || 3); saveS(); Lv.cache = {}; }; $('#lvTol').onchange = e => { S.lv.tol = Math.max(0.05, +e.target.value || 0.25); saveS(); }; $('#sAll').onclick = () => Lab.all();
     $('#bStrat').onchange = () => this.bParams(); $('#bSym').onchange = () => this.bScale();
@@ -365,7 +372,7 @@ const UI = {
     const all = App.symbols.length ? App.symbols : S.selected.map(s => App.info(s));
     const sel = all.filter(x => S.selected.includes(x.symbol));
     const opts = list => list.map(x => `<option value="${esc(x.symbol)}">${esc(x.name)}</option>`).join('');
-    for (const id of ['mSym', 'sSym', 'bSym', 'vSym', 'xSym', 'rSym', 'rpSym']) { const el = $('#' + id), v = el.value; el.innerHTML = opts(sel.length ? sel : all); if (v) el.value = v; }
+    for (const id of ['mSym', 'sSym', 'bSym', 'vSym', 'xSym', 'rSym', 'rpSym', 'resSym']) { const el = $('#' + id), v = el.value; el.innerHTML = opts(sel.length ? sel : all); if (v) el.value = v; }
     $('#bStrat').innerHTML = Object.entries(Core.STRATS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join('');
     this.bParams(); this.bScale();
   },
@@ -381,6 +388,7 @@ const UI = {
     if (this.tab === 'strat') this.strategies();
     if (this.tab === 'stats') Lab.sigStats();
     if (this.tab === 'risk') Risk.render();
+    if (this.tab === 'auto') { AL.renderMarkets(); AL.render(); }
     if (this.tab === 'bt') { const r = riskOpt(); $('#lsRisk').textContent = `Using Risk tab: $${fmt(r.balance, 2)} balance, ${r.riskPct}% risk per trade, $${r.pv} per point per lot, minimum ${r.minLot} lot.`; }
     if (this.tab !== 'replay') Replay.pause();
     if (this.tab === 'set') { const s = $('#xSym').value, x = Store.d[s]; $('#xInfo').textContent = x ? `${x.T.length.toLocaleString()} ticks in memory, ${ts(x.T[0])} → ${ts(x.T[x.T.length - 1])}` : ''; }
@@ -732,6 +740,242 @@ const Review = {
     $('#rvCsv').onclick = () => exportCsv('trade-review.csv', ['opened_utc', 'closed_utc', 'market', 'side', 'lots', 'open', 'close', 'profit', 'points', 'entry_type', 'grade', 'confluence', 'h4'], ok.map(r => [new Date(r.openT * 1000).toISOString(), new Date(r.t * 1000).toISOString(), r.name, r.dir > 0 ? 'buy' : 'sell', r.lots, r.open, r.close, r.pnl, +r.pts.toFixed(3), r.type, r.grade, r.pts.join('; '), r.h4label]));
   }
 };
+
+// ---------------- Auto-Lab: evolving strategy search with an exam on unseen data ----------------
+const AL = {
+  MARKETS: ['Crash 300', 'Crash 500', 'Crash 600', 'Crash 900', 'Boom 600', 'Boom 900'],
+  st: {}, data: {}, cdata: {}, next: 0, busy: false, entries: [], alerted: {},
+  async init() {
+    this.st = (await DB.kvGet('evo')) || {}; this.entries = load('alEntries', []);
+    if (!S.alMarkets) S.alMarkets = this.MARKETS.slice();
+    $('#alCost').value = S.alCost || 0; this.renderMarkets(); this.render();
+  },
+  symFor(name) { const n = name.toLowerCase(); const hit = App.symbols.find(x => x.name.toLowerCase().replace(/ index$/, '') === n); return hit ? hit.symbol : null; },
+  syms() { return S.alMarkets.map(n => this.symFor(n)).filter(Boolean); },
+  renderMarkets() {
+    $('#alMarkets').innerHTML = this.MARKETS.map(n => `<label class="c"><input type="checkbox" data-al="${esc(n)}" ${S.alMarkets.includes(n) ? 'checked' : ''}> ${esc(n)}${this.symFor(n) ? '' : ' <span class="mute">(not found yet)</span>'}</label>`).join('');
+  },
+  ensureSubscribed() { let add = false; for (const s of this.syms()) if (!S.selected.includes(s)) { S.selected.push(s); add = true; } if (add) { saveS(); App.afterConnect(); } },
+  toggle() { S.alOn = !S.alOn; saveS(); if (S.alOn) this.ensureSubscribed(); this.status(); },
+  status() { $('#alToggle').textContent = S.alOn ? 'Pause Auto-Lab' : 'Start Auto-Lab'; const tried = Object.values(this.st).reduce((a, j) => a + (j.tried || 0), 0); $('#alStatus').textContent = S.alOn ? ` Running · ${tried.toLocaleString()} variants tested so far` : ` Paused · ${tried.toLocaleString()} variants tested so far`; },
+  tickData(sym) {
+    const x = Store.d[sym]; if (!x || x.P.length < 20000) return null;
+    const n = Math.min(x.P.length, 200000), d = this.data[sym];
+    if (d && Math.abs(d.len - x.P.length) < 10000) return d; // refresh as data grows
+    const P = x.P.slice(-n), T = x.T.slice(-n), kind = App.info(sym).kind, ctx = Core.makeCtx(P, kind, 12);
+    const u = Core.detectSpikes(P, kind, 12).medianMove, split = Math.floor(n * 0.7), F = Evolve.tickFeatures(P, u);
+    return (this.data[sym] = { P, T, kind, ctx, u, split, F, thr: Evolve.thresholds(F, 300, split), cost: +S.alCost || 0, len: x.P.length });
+  },
+  async candleData(sym) {
+    const d = this.cdata[sym]; if (d && Date.now() - d.t < 30 * 60000) return d;
+    const byTf = {}; for (const tf of [300, 900, 1800]) byTf[tf] = (await Lv.candles(sym, tf, 3, 1800)).slice(0, -1);
+    const F = {}, thr = {}; for (const tf in byTf) { const c = byTf[tf]; if (c.length < 400) continue; F[tf] = Evolve.candleFeatures(c); thr[tf] = Evolve.thresholds(F[tf], 120, Math.floor(c.length * 0.7)); }
+    return (this.cdata[sym] = { t: Date.now(), byTf, F, thr, dir: App.info(sym).kind === 'boom' ? -1 : 1, risk: riskOpt(), lv: Lv.opt(), caches: {} });
+  },
+  jobs() { const out = []; for (const s of this.syms()) for (const f of [...Evolve.TICK_FAMILIES, 'levels', 'pattern']) out.push([s, f]); return out; },
+  async step() {
+    if (!S.alOn || this.busy || document.hidden || D.status !== 'online') return;
+    const jobs = this.jobs(); if (!jobs.length) return;
+    this.busy = true;
+    try {
+      for (let tries = 0; tries < jobs.length; tries++) {
+        const [sym, fam] = jobs[this.next++ % jobs.length], key = sym + '|' + fam, st = (this.st[key] ||= { sym, fam });
+        const isTick = Evolve.TICK_FAMILIES.includes(fam);
+        let train, test, trainFull, regOf, isCandle = !isTick, Dc = null;
+        if (isTick) { const D0 = this.tickData(sym); if (!D0) continue; D0.cost = +S.alCost || 0; if (D0.T[D0.P.length - 1] - D0.T[D0.split] < 5 * 86400) st.note = 'Exam needs 5+ days of stored ticks to judge day-to-day consistency'; else st.note = ''; train = p => Evolve.evalTick(Core, D0, fam, p, 0, D0.split).R; test = p => Evolve.evalTick(Core, D0, fam, p, D0.split, D0.P.length); trainFull = p => Evolve.evalTick(Core, D0, fam, p, 0, D0.split); regOf = (p, i) => Evolve.regimeAt(D0.F, i, D0.thr); st.thr = D0.thr; st.dataNote = `${D0.P.length.toLocaleString()} ticks`; }
+        else { const D0 = await this.candleData(sym); Dc = D0; train = p => Evolve.evalCandle(Core, D0, fam, p, 'train').R; test = p => Evolve.evalCandle(Core, D0, fam, p, 'test'); trainFull = p => Evolve.evalCandle(Core, D0, fam, p, 'train'); regOf = (p, i) => D0.F[p.tf] ? Evolve.regimeAt(D0.F[p.tf], i, D0.thr[p.tf]) : 0; st.dataNote = 'Deriv candles M5/M15/M30'; }
+        Evolve.generation(st, fam, train, { minTrades: isTick ? 40 : 25 });
+        st.updated = Date.now();
+        if (st.best && (st.gen % 3 === 0 || !st.exam)) { // the exam, on data the search never touched
+          const p = st.best.params, tr = trainFull(p), trRegs = tr.idx.map(i => regOf(p, i));
+          const table = Evolve.regimeTable(tr.R, trRegs), allowed = Evolve.allowedFrom(table);
+          const t = test(p), teRegs = t.idx.map(i => regOf(p, i)), keep = teRegs.map(r => allowed.includes(r));
+          const all = Evolve.exam(Core, t.R, t.times, riskOpt().riskPct);
+          const filtered = Evolve.exam(Core, t.R.filter((_, i) => keep[i]), t.times.filter((_, i) => keep[i]), riskOpt().riskPct);
+          // use the condition filter only if it was learned from training and it also holds on the exam
+          const useFilter = allowed.length && allowed.length < Object.keys(table).length && filtered.n && (filtered.meanR > all.meanR);
+          st.exam = useFilter ? filtered : all; st.examAll = all; st.allowed = useFilter ? allowed : null; st.regimeTable = table;
+          st.examRegimes = Evolve.regimeTable(t.R, teRegs); st.candle = isCandle; st.examParams = p; st.examAt = Date.now();
+          this.applyArm(st, isTick, t);
+        }
+        break;
+      }
+      await DB.kvSet('evo', this.st);
+    } catch (e) { log('Auto-Lab: ' + e.message); }
+    this.busy = false; this.status(); if (UI.tab === 'auto') this.render();
+  },
+  applyArm(st, isTick, t) {
+    const pass = ['Strong', 'Moderate'].includes(st.exam.grade), nm = App.info(st.sym).name, fn = Evolve.FAMILY_NAMES[st.fam];
+    const was = !!st.armed; st.armed = pass;
+    if (isTick) {
+      const vk = st.sym + '|' + st.fam, cur = App.val[vk];
+      if (pass) App.val[vk] = { allowed: st.allowed, thr: st.thr, u: (this.data[st.sym] || {}).u, benchedUntil: (cur && cur.benchedUntil) || 0, grade: st.exam.grade, lastParams: t.params, oos: { n: st.exam.n, winRate: { p: st.exam.winRate }, ev: st.exam.meanR, pf: st.exam.pf }, at: Date.now(), source: 'Auto-Lab', rows: [], combos: st.tried, positiveShare: 0, cost: +S.alCost || 0, objective: 'R per trade', ticks: (this.data[st.sym] || {}).len || 0 };
+      else if (cur && cur.source === 'Auto-Lab') App.val[vk] = Object.assign(cur, { grade: st.exam.grade });
+      DB.kvSet('val', App.val);
+    }
+    if (pass && !was) notify('sig', `Auto-Lab: ${fn} passed on ${nm}`, `Exam on unseen data: ${st.exam.n} trades, ${pct(st.exam.winRate)} won, profitable on ${st.exam.posDays} of ${st.exam.days} days, about ${fmt(st.exam.avgDayPct, 1)}% a day at your risk. Live entries on.`);
+    if (!pass && was) notify('sig', `Auto-Lab: ${fn} switched off on ${nm}`, `It no longer passes on the newest data (${st.exam.grade}).`);
+  },
+  // live entries for passed candle strategies: check the candle that just closed
+  async live() {
+    if (!S.alOn || D.status !== 'online' || dayLocked()) return;
+    for (const st of Object.values(this.st)) {
+      if (!st.armed || Evolve.TICK_FAMILIES.includes(st.fam) || (st.benchedUntil || 0) > Date.now()) continue;
+      const p = st.examParams, c = await Lv.candles(st.sym, p.tf, 1, 60); if (c.length < 200) continue;
+      const D1 = { byTf: { [p.tf]: c }, dir: App.info(st.sym).kind === 'boom' ? -1 : 1, risk: riskOpt(), lv: Lv.opt(), caches: {} };
+      const opts = Object.assign({}, D1.risk, D1.lv, { dir: D1.dir, from: c.length - 4 });
+      const r = st.fam === 'levels' ? Core.levelStrategyScan(c, Object.assign(opts, { setups: ['dip', 'breakout', 'trendline'].filter((_, i) => p.setups & (1 << i)), minGrade: p.minGrade, maxHold: Math.round(p.maxHold) }))
+        : Core.patternScan(c, Object.assign(opts, { pattern: p.pattern, momentum: p.momentum, atLevel: !!p.atLevel, slAtr: p.slAtr, rr: p.rr, maxHold: Math.round(p.maxHold) }));
+      // an open position whose entry is the current (forming) candle = a fresh entry
+      const tr = r.trades.find(t => t.i === c.length - 1) || (r.open && r.open.i === c.length - 1 ? r.open : null); if (!tr) continue;
+      if (st.allowed) { const thr = (this.cdata[st.sym] || {}).thr, F = Evolve.candleFeatures(c); if (thr && thr[p.tf] && !st.allowed.includes(Evolve.regimeAt(F, c.length - 2, thr[p.tf]))) continue; }
+      const k = `${st.sym}|${st.fam}|${c[c.length - 1].time}`; if (this.alerted[k]) continue; this.alerted[k] = 1;
+      const side = D1.dir > 0 ? 'BUY' : 'SELL', nm = App.info(st.sym).name, tfn = { 300: 'M5', 900: 'M15', 1800: 'M30' }[p.tf];
+      const e = { t: Date.now(), sym: st.sym, fam: st.fam, side, dir: D1.dir, entry: tr.entry, stop: tr.stop, tp: tr.tp, lot: tr.lot, tf: tfn, type: tr.type, grade: st.exam.grade, state: 'open' };
+      this.entries.unshift(e); this.entries = this.entries.slice(0, 50); save('alEntries', this.entries);
+      notify('sig', `${side} ${nm} (${tfn})`, `${tr.type}: entry ~${fmt(tr.entry, 2)}, stop ${fmt(tr.stop, 2)}, target ${fmt(tr.tp, 2)}, ${tr.lot} lots · Auto-Lab ${st.exam.grade}`);
+      if (UI.tab === 'auto') this.render();
+    }
+  },
+  track(sym, q) {
+    let ch = false;
+    for (const e of this.entries) {
+      if (e.sym !== sym || e.state !== 'open') continue;
+      const d = e.dir || (e.side === 'BUY' ? 1 : -1);
+      if ((q - e.stop) * d <= 0) { e.state = 'lost'; e.R = (q - e.entry) * d / Math.abs(e.entry - e.stop); ch = true; }
+      else if ((q - e.tp) * d >= 0) { e.state = 'won'; e.R = (e.tp - e.entry) * d / Math.abs(e.entry - e.stop); ch = true; }
+      if (ch && e.state !== 'open') this.benchCheck(sym, e.fam, this.entries.filter(x => x.sym === sym && x.fam === e.fam && x.R != null).map(x => x.R));
+    }
+    if (ch) { save('alEntries', this.entries); if (UI.tab === 'auto') this.render(); }
+  },
+  // Bench: live record of the last 15 closed entries is losing -> rest it 24h (kept, still tested)
+  benchCheck(sym, fam, Rs) {
+    const last = Rs.slice(0, 15); if (last.length < 10) return;
+    const m = last.reduce((a, b) => a + b, 0) / last.length, st = this.st[sym + '|' + fam], v = App.val[sym + '|' + fam];
+    if (m < 0) { const until = Date.now() + 86400000; if (st) st.benchedUntil = until; if (v && v.source === 'Auto-Lab') { v.benchedUntil = until; DB.kvSet('val', App.val); } DB.kvSet('evo', this.st);
+      notify('sig', `Benched for 24h: ${Evolve.FAMILY_NAMES[fam]} on ${App.info(sym).name}`, `Its last ${last.length} live trades averaged ${fmt(m, 2)}R. Still being tested in the background.`); }
+  },
+  render() {
+    const rows = Object.values(this.st).filter(s => this.syms().includes(s.sym)).sort((a, b) => (b.armed - a.armed) || ((b.exam && b.exam.meanR || -9) - (a.exam && a.exam.meanR || -9)));
+    const pr = p => p ? esc(Object.entries(p).map(([k, v]) => k + ' ' + (k === 'setups' ? ['dip', 'breakout', 'trendline'].filter((_, i) => v & (1 << i)).join('+') : k === 'tf' ? ({ 300: 'M5', 900: 'M15', 1800: 'M30' }[v]) : k === 'atLevel' ? (v ? 'yes' : 'no') : v)).join(', ')) : '–';
+    $('#alBoard').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Market</th><th>Strategy</th><th>Variants tried</th><th>Best settings (tp/sl in median tick moves for tick strategies)</th><th>Training</th><th>Exam on unseen data</th><th>Status and conditions</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(App.info(s.sym).name)}</td><td>${esc(Evolve.FAMILY_NAMES[s.fam])}</td><td>${(s.tried || 0).toLocaleString()} · gen ${s.gen || 0}</td><td>${pr(s.examParams || (s.best && s.best.params))}</td><td>${s.best ? `${fmt(s.best.meanR, 3)}R/trade, ${pct(s.best.win)} won, n ${s.best.n}` : 'not enough trades yet'}</td><td>${s.exam && s.exam.n ? `${s.exam.n} trades, ${pct(s.exam.winRate)} won, ${fmt(s.exam.meanR, 3)}R/trade (${fmt(s.exam.ciR[0], 3)} to ${fmt(s.exam.ciR[1], 3)}) · profitable ${s.exam.posDays}/${s.exam.days} days · avg ${fmt(s.exam.avgDayPct, 1)}%/day, worst day ${fmt(s.exam.worstDayPct, 1)}% at ${riskOpt().riskPct}% risk${s.note ? ` · ${esc(s.note)}` : ''}` : (s.note ? esc(s.note) : '–')}</td><td><span class="chip g-${esc((s.exam && s.exam.grade || 'No').split(' ')[0])}">${(s.benchedUntil || 0) > Date.now() ? 'BENCHED 24h · ' : s.armed ? 'LIVE · ' : ''}${esc(s.exam ? s.exam.grade : 'searching')}</span>${s.regimeTable ? `<div class="mute" style="white-space:normal">${s.allowed ? 'Only trades in: ' + esc(s.allowed.map(r => Evolve.regimeName(r, s.candle)).join(', ')) : 'Same in all conditions'}${s.examAll && s.allowed ? ` (exam without the filter: ${fmt(s.examAll.meanR, 3)}R/trade)` : ''}</div>` : ''}</td></tr>`).join('')}</tbody></table>
+      <p class="mute">R = result as a multiple of the risk taken on that trade (1R = won what was risked, −1R = lost it). A 95% win rate with a negative R average still loses money: the exam grades on R, not win rate, and a strategy only goes live if it was also profitable on at least 60% of the exam days. Daily % is what it would have made at your Risk-tab risk per trade. Many variants are tried, so even an exam pass should be confirmed by the live entries' own record.</p>` : '<div class="card mute">Nothing tested yet. Start Auto-Lab; tick strategies wait for 20,000 stored ticks per market.</div>';
+    const now = this.syms().map(sym => { const D0 = this.data[sym], x = Store.d[sym]; if (!D0 || !x || x.P.length < 4000) return null; const P = x.P.slice(-4000), F = Evolve.tickFeatures(P, D0.u); return `${esc(App.info(sym).name)}: <b>${esc(Evolve.regimeName(Evolve.regimeAt(F, P.length - 1, D0.thr), false))}</b>`; }).filter(Boolean);
+    $('#alBoard').insertAdjacentHTML('afterbegin', now.length ? `<div class="card"><b>Market conditions now</b><p style="margin:6px 0 0">${now.join(' · ')}</p><p class="mute" style="margin:4px 0 0">Strategies only fire in the conditions where they made money in training and kept making it in the exam.</p></div>` : '');
+    $('#alEntries').innerHTML = this.entries.length ? `<table class="stack"><thead><tr><th>Time</th><th>Market</th><th>Side</th><th>Setup</th><th>Entry / stop / target</th><th>Lots</th><th>Result</th></tr></thead><tbody>${this.entries.slice(0, 20).map(e => `<tr><td>${new Date(e.t).toLocaleString()}</td><td>${esc(App.info(e.sym).name)} ${esc(e.tf)}</td><td class="${e.side === 'BUY' ? 'up' : 'dn'}">${e.side}</td><td>${esc(e.type)} (${esc(e.grade)})</td><td>${fmt(e.entry, 2)} / ${fmt(e.stop, 2)} / ${fmt(e.tp, 2)}</td><td>${e.lot}</td><td class="${e.state === 'won' ? 'up' : e.state === 'lost' ? 'dn' : ''}">${esc(e.state || 'open')}${e.R != null ? ' ' + fmt(e.R, 2) + 'R' : ''}</td></tr>`).join('')}</tbody></table><p class="mute">Tick-strategy entries from passed strategies show on the Dashboard and as phone alerts.</p>` : '<span class="mute">None yet. Entries appear only from strategies that passed the exam.</span>';
+    this.status();
+  }
+};
+setInterval(() => AL.step(), 5000);
+setInterval(() => AL.live(), 60000);
+
+// ---------------- Research tab (tick-level maths) ----------------
+const Res = {
+  hist: [], last: null, lastPred: null,
+  async init() { this.hist = (await DB.kvGet('research')) || []; this.renderHist(); },
+  data(sym) { const x = Store.d[sym]; return x && x.P.length ? { P: x.P, T: x.T } : null; },
+  async run(silent) {
+    const sym = $('#resSym').value, d = this.data(sym), kind = App.info(sym).kind;
+    if (!d || d.P.length < 20000) { $('#resOut').innerHTML = '<div class="warn">Need at least 20,000 stored ticks for this market. Keep the app open, or tap "Load older ticks" on Markets.</div>'; return; }
+    $('#resStatus').textContent = `Analysing ${d.P.length.toLocaleString()} ticks…`; await new Promise(r => setTimeout(r, 30));
+    const r = Research.fullReport(d.P, d.T, kind); r.sym = sym; r.at = Date.now(); this.last = r;
+    const findings = this.findings(r); r.findings = findings;
+    this.render(r); $('#resStatus').textContent = '';
+    const prev = [...this.hist].reverse().find(h => h.sym === sym);
+    this.hist.push({ sym, at: r.at, ticks: r.n, from: r.from, to: r.to, findings: findings.map(f => f.key), summary: findings.length ? findings.map(f => f.title).join('; ') : 'No significant dependence' });
+    this.hist = this.hist.slice(-60); DB.kvSet('research', this.hist); this.renderHist();
+    if (prev) { const gone = prev.findings.filter(k => !findings.some(f => f.key === k)), added = findings.filter(f => !prev.findings.includes(f.key));
+      if (gone.length) notify('conn', `${App.info(sym).name}: a finding no longer holds`, gone.join(', ') + ' is not significant on the newer data');
+      if (added.length && silent) notify('conn', `${App.info(sym).name}: new statistical finding`, added.map(f => f.title).join('; ') + ' — check it out of sample before trusting it'); }
+    this.lastTicks = this.lastTicks || {}; this.lastTicks[sym] = d.P.length;
+  },
+  // Only results that pass a strict threshold (p < 0.001, many tests are run) count as findings.
+  findings(r) {
+    const f = [], add = (key, title, ok) => ok && f.push({ key, title });
+    add('acf', 'Tick moves correlated with earlier moves (Ljung-Box)', r.randomness.ljungBox.p < 0.001);
+    add('runs', 'Up/down sequence not random (runs test)', r.randomness.runs.p < 0.001);
+    r.randomness.cond.forEach(c => add('cond' + c.k, `Next move depends on the last ${c.k} move${c.k > 1 ? 's' : ''}`, c.p < 0.001));
+    add('volclus', 'Volatility clusters (big moves follow big moves)', r.volClustering.ljungBox.p < 0.001);
+    if (r.intervals && !r.intervals.insufficient) add('intervals', 'Spike gaps are not memoryless', !r.intervals.best.startsWith('Geometric'));
+    if (r.poisson) add('poisson', 'Spikes bunch together more or less than chance', r.poisson.p < 0.001);
+    add('structural', 'Behaviour changed between the older and newer half', r.structural.distShift.p < 0.001);
+    add('digits', 'Last-digit bias', r.digits.lastP < 0.001);
+    return f;
+  },
+  render(r) {
+    const nm = esc(App.info(r.sym).name), f4 = v => isFinite(v) ? (+v).toPrecision(4) : '–', pv = p => p < 0.0001 ? '<0.0001' : fmt(p, 4);
+    const verdict = p => p < 0.001 ? '<b class="acc">significant</b>' : p < 0.05 ? 'weak (not significant after many tests)' : 'consistent with random';
+    const bars = (arr, band) => arr.map((v, i) => `<div class="bar"><span class="t">lag ${i + 1}</span><span class="b"><i style="width:${Math.min(100, Math.abs(v) / Math.max(band * 3, 1e-9) * 100)}%;background:${Math.abs(v) > band ? 'var(--acc)' : 'var(--blue)'}"></i><u style="left:${100 / 3}%"></u></span><span class="v">${v >= 0 ? '+' : ''}${v.toFixed(4)}</span></div>`).join('');
+    const tbl = (head, rows) => `<table class="stack"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    const R = r.randomness, D = r.distribution, I = r.intervals;
+    $('#resOut').innerHTML = `<div class="${r.findings.length ? 'warn' : 'go'}">${nm}: ${r.n.toLocaleString()} ticks, ${ts(r.from)} → ${ts(r.to)}. ${r.findings.length ? `${r.findings.length} statistical finding${r.findings.length > 1 ? 's' : ''}: ${esc(r.findings.map(x => x.title).join('; '))}. A finding is not an edge until it predicts out of sample: run predictions below.` : 'No significant dependence found. The tick moves behave like independent random draws, which is what a well-built generator should look like.'}</div>
+    <div class="card"><h3 style="margin-top:0">A. Is each tick independent of the last?</h3>
+      <p>Ljung-Box (20 lags): p = ${pv(R.ljungBox.p)}, ${verdict(R.ljungBox.p)}. Runs test: ${R.runs.runs.toLocaleString()} runs vs ${Math.round(R.runs.expected).toLocaleString()} expected, p = ${pv(R.runs.p)}, ${verdict(R.runs.p)}.</p>
+      <p class="mute">Autocorrelation of calm-tick moves (spikes removed). The yellow mark is the 95% noise band; bars past it in yellow are outside it, and about 1 in 20 will be by pure chance.</p>${bars(R.acf, R.band)}
+      <p class="mute">Partial autocorrelation lags 1–5: ${R.pacf.slice(0, 5).map(v => v.toFixed(4)).join(', ')}</p>
+      ${R.cond.map(c => `<h3>After the last ${c.k} move${c.k > 1 ? 's' : ''} (U = up, D = down): chance the next is up. p = ${pv(c.p)}, ${verdict(c.p)}</h3>${tbl(['Pattern', 'Next up', '95% range', 'Cases'], c.rows.map(x => [x.pattern, pct(x.p), `${pct(x.lo)}–${pct(x.hi)}`, x.n.toLocaleString()]))}`).join('')}
+    </div>
+    <div class="card"><h3 style="margin-top:0">B. Size of calm tick moves</h3>
+      ${tbl(['Mean', 'Median', 'SD', 'Skew', 'Excess kurtosis', 'Distinct sizes'], [[f4(D.moments.mean), f4(D.moments.median), f4(D.moments.sd), f4(D.moments.skew), f4(D.moments.kurtosis), D.distinctValues.toLocaleString()]])}
+      <p class="mute">Lower AIC fits better. KS p above 0.05 means the shape can't be told apart from that model (p is optimistic when parameters are estimated from the same data).</p>
+      ${tbl(['Model', 'Parameters', 'AIC', 'KS distance', 'KS p'], D.models.map(m => [m.name, esc(m.params), Math.round(m.aic).toLocaleString(), m.ks.toFixed(4), pv(m.ksP)]))}
+    </div>
+    ${I && !I.insufficient ? `<div class="card"><h3 style="margin-top:0">C. Gaps between spikes</h3>
+      <p>${I.count.toLocaleString()} spikes (moves bigger than ${fmt(I.threshold, 2)} pts). Gap: mean ${f4(I.moments.mean)}, median ${f4(I.moments.median)}, min ${I.moments.min}, max ${I.moments.max} ticks. Dispersion ${fmt(I.dispersion, 2)} (1.0 = no memory). Best model: <b>${esc(I.best)}</b>.</p>
+      ${tbl(['Model', 'Parameters', 'AIC'], I.models.map(m => [esc(m.name), esc(m.params), Math.round(m.aic).toLocaleString()]))}
+      ${r.poisson ? `<p class="mute">Spikes per ${r.poisson.window.toLocaleString()} ticks: mean ${fmt(r.poisson.mean, 2)}, variance ${fmt(r.poisson.variance, 2)} (equal for a Poisson process), p = ${pv(r.poisson.p)}, ${verdict(r.poisson.p)}.</p>` : ''}
+      <p class="mute">${esc(I.note)} For the chance of a spike in the next N ticks, see Run predictions.</p></div>` : ''}
+    <div class="card"><h3 style="margin-top:0">D. Streaks, reversals, clustering, changes</h3>
+      ${tbl(['Direction', 'Runs', 'Average length', 'Longest', 'Fits a no-memory streak pattern?'], Object.entries(r.streaks).map(([k, v]) => [k === 'U' ? 'Up streaks' : 'Down streaks', v.runs.toLocaleString(), fmt(v.mean, 2), v.longest, v.p > 0.001 ? `yes (p ${pv(v.p)})` : `<b class="acc">no</b> (p ${pv(v.p)})`]))}
+      <p>Volatility clustering (do big moves follow big moves?): p = ${pv(r.volClustering.ljungBox.p)}, ${verdict(r.volClustering.ljungBox.p)}.</p>
+      <p>Older half vs newer half: average move z = ${fmt(r.structural.meanShift.z, 2)} (p ${pv(r.structural.meanShift.p)}), volatility ratio ${fmt(r.structural.volRatio, 3)}, shape change p = ${pv(r.structural.distShift.p)}, ${verdict(r.structural.distShift.p)}.</p></div>
+    <div class="card"><h3 style="margin-top:0">E. Price digits</h3>
+      <p>Last digit (at ${r.digits.decimals} decimals) vs perfectly even: p = ${pv(r.digits.lastP)}, ${verdict(r.digits.lastP)}. Last two digits: p = ${pv(r.digits.twoP)}. Same last digit twice in a row: ${pct(r.digits.repeatRate)} vs 10% expected (p ${pv(r.digits.repeatP)}).</p>
+      ${r.digits.last.map((c, i) => `<div class="bar"><span class="t">digit ${i}</span><span class="b"><i style="width:${c / Math.max(...r.digits.last) * 100}%"></i><u style="left:${r.digits.n / 10 / Math.max(...r.digits.last) * 100}%"></u></span><span class="v">${pct(c / r.digits.n)}</span></div>`).join('')}
+      <p class="mute">Prices on a fixed grid can show uneven last digits for boring reasons (rounding, drift step size). Even a real bias is useless unless it predicts the next digit out of sample.</p></div>`;
+  },
+  async predict() {
+    const sym = $('#resSym').value, d = this.data(sym), kind = App.info(sym).kind, H = +$('#resH').value;
+    if (!d || d.P.length < 20000) { $('#resPredOut').innerHTML = '<div class="warn">Need at least 20,000 stored ticks.</div>'; return; }
+    $('#resStatus').textContent = `Training and testing models on ${d.P.length.toLocaleString()} ticks, ${H}-tick horizon…`; await new Promise(r => setTimeout(r, 30));
+    const P = d.P.slice(-300000), dir = Research.directionModels(P, kind, H), sp = kind ? Research.spikeModels(P, kind, H) : null, rg = Research.rangeAhead(P, H);
+    this.lastPred = { sym, H, dir, sp, rg, at: Date.now() };
+    $('#resStatus').textContent = '';
+    const tbl = (head, rows) => `<table class="stack"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    const mrow = (m, now) => [esc(m.name), now != null ? pct(now) : '–', pct(m.accuracy), m.logLoss.toFixed(4), m.brier.toFixed(4), m.name === 'Historical frequency' ? 'baseline' : (m.beatsBaseline ? `<b class="up">yes</b> (z ${fmt(m.gainZ, 1)})` : `no (z ${fmt(m.gainZ, 1)})`)];
+    const nm = esc(App.info(sym).name), anyDir = dir.best, anySp = sp && !sp.insufficient && sp.best;
+    $('#resPredOut').innerHTML = `<div class="${anyDir || anySp ? 'warn' : 'stop'}">${anyDir || anySp ? `Something beat the baseline on unseen ticks: ${esc([anyDir && anyDir.name + ' (direction)', anySp && anySp.name + ' (spike)'].filter(Boolean).join(', '))}. Re-run on fresh data before relying on it; one pass can be luck.` : `No model predicts ${nm} better than its plain historical frequency over the next ${H} tick${H > 1 ? 's' : ''}. The evidence does not support a reliable prediction.`}</div>
+      <div class="card"><h3 style="margin-top:0">Price up after ${H} tick${H > 1 ? 's' : ''}?</h3>
+      <p class="mute">Trained on ${dir.trainTicks.toLocaleString()} older ticks, tested on ${dir.testTicks.toLocaleString()} newer ones. "Now" is each model's probability for the current moment. Lower log loss and Brier are better. "Beats baseline" needs z above 2.6 with errors measured in blocks of ticks.</p>
+      ${tbl(['Model', 'Now: chance up', 'Test accuracy', 'Log loss', 'Brier', 'Beats baseline?'], dir.models.map(m => mrow(m, m.name === 'Coin flip (50%)' ? 0.5 : dir.now[m.name])))}
+      <p>Historical frequency: up ${pct(dir.baseUp)} of the time over ${H} tick${H > 1 ? 's' : ''}, down ${pct(1 - dir.baseUp)}.</p></div>
+      ${sp ? (sp.insufficient ? '<div class="warn">Not enough spikes to model yet.</div>' : `<div class="card"><h3 style="margin-top:0">Spike within the next ${H} tick${H > 1 ? 's' : ''}?</h3>
+      <p>Right now: ${sp.ageNow.toLocaleString()} ticks since the last spike. On the unseen ticks, a spike came within ${H} ticks ${pct(sp.testFrequency.p)} of the time (${pct(sp.testFrequency.lo)}–${pct(sp.testFrequency.hi)}).</p>
+      ${tbl(['Model', 'Now: chance of spike', 'Log loss', 'Brier', 'Beats baseline?'], sp.models.map(m => { const r = mrow(m, sp.now[m.name]); r.splice(2, 1); return r; }))}
+      <p class="mute">Calibration of the age-based model (predicted vs what happened): ${sp.models.find(m => m.name.startsWith('Age')).calibration.map(c => `${pct(c.predicted)}→${pct(c.actual)}`).join(' · ')}</p></div>`) : ''}
+      <div class="card"><h3 style="margin-top:0">Where price usually is ${H} tick${H > 1 ? 's' : ''} later</h3>
+      ${tbl(['5%', '25%', 'Median', '75%', '95%'], [[rg.q05, rg.q25, rg.q50, rg.q75, rg.q95].map(v => (v >= 0 ? '+' : '') + fmt(v, 3) + ' pts')])}
+      <p class="mute">From ${rg.n.toLocaleString()} past ${H}-tick windows. This is a historical frequency, not a forecast of this moment.</p></div>`;
+    this.hist.push({ sym, at: Date.now(), ticks: P.length, kind: 'prediction', H, summary: anyDir || anySp ? 'Model beat baseline: ' + [anyDir && anyDir.name, anySp && anySp.name].filter(Boolean).join(', ') : `No model beat baseline (${H}-tick)`, findings: [] });
+    DB.kvSet('research', this.hist); this.renderHist();
+  },
+  renderHist() {
+    const el = $('#resHist'); if (!el) return;
+    el.innerHTML = this.hist.length ? `<table class="stack"><thead><tr><th>When</th><th>Market</th><th>Ticks</th><th>Result</th></tr></thead><tbody>${[...this.hist].reverse().slice(0, 30).map(h => `<tr><td>${new Date(h.at).toLocaleString()}</td><td>${esc(App.info(h.sym).name)}</td><td>${h.ticks.toLocaleString()}</td><td>${esc(h.summary)}</td></tr>`).join('')}</tbody></table>` : '<span class="mute">No runs yet.</span>';
+  },
+  auto() {
+    if (!$('#resAuto').checked) return;
+    for (const sym of S.selected) { const x = Store.d[sym]; if (!x || x.P.length < 20000) continue; const lt = (this.lastTicks || {})[sym] || 0; if (x.P.length - lt >= 20000) { $('#resSym').value = sym; this.run(true); break; } }
+  },
+  exportJson() {
+    const blob = { research: this.last, predictions: this.lastPred, history: this.hist };
+    if (!this.last && !this.lastPred) { toast('Run research first.'); return; }
+    const text = JSON.stringify(blob, null, 1);
+    try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = `research-${(this.last || this.lastPred).sym}.json`; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 2000); toast('Exported research JSON'); }
+    catch { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast('Copied JSON')); }
+  }
+};
+setInterval(() => Res.auto(), 60000);
 
 // ---------------- level-strategy backtest + candle replay ----------------
 const riskOpt = () => { const r = load('risk', {}); return { balance: +r.rBal || 1000, riskPct: +r.rPct || 2, pv: +r.rPv || 1, minLot: +r.rMin || 0.2, lotStep: +r.rStep || 0.01 }; };
@@ -1230,6 +1474,6 @@ function exportCsv(name, head, rows) {
   } catch { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast('Copied CSV to clipboard')); }
 }
 
-window.CBL = { App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
+window.CBL = { AL, Res, App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
 App.init();
 }
