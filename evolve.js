@@ -152,8 +152,8 @@
     let r;
     if (family === 'levels') {
       const setups = ['dip', 'breakout', 'trendline'].filter((_, i) => p.setups & (1 << i));
-      r = Core.levelStrategyScan(c, Object.assign({}, D.risk, D.lv, range, { dir: D.dir, setups, minGrade: p.minGrade, maxHold: Math.round(p.maxHold), cache }));
-    } else r = Core.patternScan(c, Object.assign({}, D.risk, D.lv, range, { dir: D.dir, pattern: p.pattern, momentum: p.momentum, atLevel: !!p.atLevel, slAtr: p.slAtr, rr: p.rr, maxHold: Math.round(p.maxHold), cache }));
+      r = Core.levelStrategyScan(c, Object.assign({}, D.risk, D.lv, range, { cost: D.cost || 0, dir: D.dir, setups, minGrade: p.minGrade, maxHold: Math.round(p.maxHold), cache }));
+    } else r = Core.patternScan(c, Object.assign({}, D.risk, D.lv, range, { cost: D.cost || 0, dir: D.dir, pattern: p.pattern, momentum: p.momentum, atLevel: !!p.atLevel, slAtr: p.slAtr, rr: p.rr, maxHold: Math.round(p.maxHold), cache }));
     return { R: r.trades.map(t => t.R), times: r.trades.map(t => t.t1), idx: r.trades.map(t => t.i), res: r, c };
   }
   // The exam: champion on the newest 30% only. Grade from R per trade.

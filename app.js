@@ -349,7 +349,7 @@ const UI = {
     ['iEma', 'iBb', 'iSr', 'iTl', 'iSq', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
     $('#mOlder').onclick = async e => { e.target.disabled = true; try { await App.loadOlder($('#mSym').value); } catch (er) { log(er.message); } e.target.disabled = false; Chart.draw(); };
     Risk.bind(); Replay.bind();
-    $('#alToggle').onclick = () => AL.toggle(); $('#alCost').onchange = e => { S.alCost = +e.target.value || 0; saveS(); };
+    $('#alToggle').onclick = () => AL.toggle(); $('#alCost').onchange = e => { S.alCost = +e.target.value || 0; saveS(); for (const k in AL.st) { const j = AL.st[k]; delete j.exam; j.armed = false; j.pop = (j.pop || []).map(x => ({ params: x.params })); j.best = null; } AL.cdata = {}; AL.data = {}; DB.kvSet('evo', AL.st); AL.render(); };
     $('#alMarkets').onchange = e => { const n = e.target.dataset.al; if (!n) return; S.alMarkets = [...document.querySelectorAll('#alMarkets input:checked')].map(i => i.dataset.al); saveS(); if (S.alOn) AL.ensureSubscribed(); AL.render(); };
     $('#resRun').onclick = () => Res.run(); $('#cyRun').onclick = () => Res.cycles(); $('#resPred').onclick = () => Res.predict(); $('#resJson').onclick = () => Res.exportJson();
     $('#resAuto').checked = !!S.resAuto; $('#resAuto').onchange = e => { S.resAuto = e.target.checked; saveS(); };
@@ -829,7 +829,7 @@ const AL = {
     const d = this.cdata[sym]; if (d && Date.now() - d.t < 30 * 60000) return d;
     const byTf = {}; for (const tf of [300, 900, 1800]) byTf[tf] = (await Lv.candles(sym, tf, 3, 1800)).slice(0, -1);
     const F = {}, thr = {}; for (const tf in byTf) { const c = byTf[tf]; if (c.length < 400) continue; F[tf] = Evolve.candleFeatures(c); thr[tf] = Evolve.thresholds(F[tf], 120, Math.floor(c.length * 0.7)); }
-    return (this.cdata[sym] = { t: Date.now(), byTf, F, thr, dir: App.info(sym).kind === 'boom' ? -1 : 1, risk: riskOpt(), lv: Lv.opt(), caches: {} });
+    return (this.cdata[sym] = { cost: +S.alCost || 0, t: Date.now(), byTf, F, thr, dir: App.info(sym).kind === 'boom' ? -1 : 1, risk: riskOpt(), lv: Lv.opt(), caches: {} });
   },
   jobs() { const out = []; for (const s of this.syms()) for (const f of [...Evolve.TICK_FAMILIES, 'levels', 'pattern']) out.push([s, f]); return out; },
   async step() {
@@ -842,7 +842,7 @@ const AL = {
         const isTick = Evolve.TICK_FAMILIES.includes(fam);
         let train, test, trainFull, regOf, featOf, isCandle = !isTick, Dc = null;
         if (isTick) { const D0 = this.tickData(sym); if (!D0) continue; D0.cost = +S.alCost || 0; if (D0.T[D0.P.length - 1] - D0.T[D0.split] < 5 * 86400) st.note = 'Exam needs 5+ days of stored ticks to judge day-to-day consistency'; else st.note = ''; train = p => Evolve.evalTick(Core, D0, fam, p, 0, D0.split).R; test = p => Evolve.evalTick(Core, D0, fam, p, D0.split, D0.P.length); trainFull = p => Evolve.evalTick(Core, D0, fam, p, 0, D0.split); regOf = (p, i) => Evolve.regimeAt(D0.F, i, D0.thr); featOf = (p, i) => Evolve.tickFeat(D0, Math.max(0, i - 1)); st.thr = D0.thr; st.dataNote = `${D0.P.length.toLocaleString()} ticks`; }
-        else { const D0 = await this.candleData(sym); Dc = D0; train = p => Evolve.evalCandle(Core, D0, fam, p, 'train').R; test = p => Evolve.evalCandle(Core, D0, fam, p, 'test'); trainFull = p => Evolve.evalCandle(Core, D0, fam, p, 'train'); regOf = (p, i) => D0.F[p.tf] ? Evolve.regimeAt(D0.F[p.tf], i, D0.thr[p.tf]) : 0; featOf = (p, i) => Evolve.candleFeat(D0.byTf[p.tf], D0.F[p.tf], Math.max(1, i - 1)); st.dataNote = 'Deriv candles M5/M15/M30'; }
+        else { const D0 = await this.candleData(sym); D0.cost = +S.alCost || 0; Dc = D0; train = p => Evolve.evalCandle(Core, D0, fam, p, 'train').R; test = p => Evolve.evalCandle(Core, D0, fam, p, 'test'); trainFull = p => Evolve.evalCandle(Core, D0, fam, p, 'train'); regOf = (p, i) => D0.F[p.tf] ? Evolve.regimeAt(D0.F[p.tf], i, D0.thr[p.tf]) : 0; featOf = (p, i) => Evolve.candleFeat(D0.byTf[p.tf], D0.F[p.tf], Math.max(1, i - 1)); st.dataNote = 'Deriv candles M5/M15/M30'; }
         Evolve.generation(st, fam, train, { minTrades: isTick ? 40 : 25 });
         st.updated = Date.now();
         if (st.best && (st.gen % 3 === 0 || !st.exam)) { // the exam, on data the search never touched
@@ -1082,7 +1082,7 @@ const riskOpt = () => { const r = load('risk', {}); return { balance: +r.rBal ||
 const LS = {
   opts(sym) {
     const setups = [['lsDip', 'dip'], ['lsBrk', 'breakout'], ['lsTl', 'trendline']].filter(([id]) => $('#' + id).checked).map(x => x[1]);
-    return Object.assign(riskOpt(), Lv.opt(), { dir: App.info(sym).kind === 'boom' ? -1 : 1, setups, minGrade: $('#lsG').value, maxHold: +$('#lsHold').value || 48 });
+    return Object.assign(riskOpt(), Lv.opt(), { cost: +$('#bCost').value || +S.alCost || 0, dir: App.info(sym).kind === 'boom' ? -1 : 1, setups, minGrade: $('#lsG').value, maxHold: +$('#lsHold').value || 48 });
   },
   async run() {
     const sym = $('#bSym').value, g = +$('#lsTf').value, btn = $('#lsRun'), o = this.opts(sym);
@@ -1102,9 +1102,9 @@ const LS = {
     if (!r.n) { $('#lsOut').innerHTML = `<div class="warn">No trades on ${nm} ${tfn} with these settings${r.skippedTooSmall ? ` — ${r.skippedTooSmall} setups skipped because the balance was too small for the minimum lot at ${o.riskPct}% risk` : ''}.</div>`; return; }
     const grp = key => { const by = {}; for (const t of r.trades) (by[t[key]] ||= []).push(t); return Object.entries(by).map(([k, a]) => `<tr><td>${esc(k)}</td><td>${a.length}${a.length < 20 ? ' <span class="mute">(small)</span>' : ''}</td><td>${pct(a.filter(t => t.usd > 0).length / a.length)}</td><td class="${a.reduce((s, t) => s + t.usd, 0) >= 0 ? 'up' : 'dn'}">$${fmt(a.reduce((s, t) => s + t.usd, 0), 2)}</td></tr>`).join(''); };
     const head = l => `<thead><tr><th>${l}</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead>`;
-    $('#lsOut').innerHTML = `<div class="${r.endBalance > r.startBalance ? 'go' : 'stop'}">${nm} ${tfn}: $${fmt(r.startBalance, 2)} → $${fmt(r.endBalance, 2)}${r.blown ? ' (account blown)' : ''} over ${r.n} trades, ${ts(r.c[150].time)} to ${ts(r.c[r.c.length - 1].time)}.</div>
+    $('#lsOut').innerHTML = (r.n < 30 ? `<div class="warn">Only ${r.n} trade${r.n > 1 ? 's' : ''}: far too few to judge. The real win rate could be anywhere from ${pct(r.winRate.lo)} to ${pct(r.winRate.hi)}. Loosen the grade filter or use a shorter timeframe to get 30+ trades.</div>` : '') + `<div class="${r.endBalance > r.startBalance ? 'go' : 'stop'}">${nm} ${tfn}: $${fmt(r.startBalance, 2)} → $${fmt(r.endBalance, 2)}${r.blown ? ' (account blown)' : ''} over ${r.n} trades, ${ts(r.c[150].time)} to ${ts(r.c[r.c.length - 1].time)}.</div>
       <div class="card"><div class="grid">${[['Win rate', `${pct(r.winRate.p)} (${pct(r.winRate.lo)}–${pct(r.winRate.hi)})`], ['Profit factor', fmt(r.pf, 2)], ['Avg win / loss', `$${fmt(r.avgWin, 2)} / $${fmt(r.avgLoss, 2)}`], ['Worst drawdown', pct(r.maxDDPct)], ['Losing streak', r.maxConsecLosses], ['Skipped (lot too small)', r.skippedTooSmall]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:17px">${v}</div></div>`).join('')}</div>
-      <p class="mute">${o.riskPct}% risk per trade, $${o.pv}/point/lot, minimum ${o.minLot} lot, grades ${esc($('#lsG').selectedOptions[0].textContent)}. Spikes through a stop fill at the candle's extreme. This tests the past; it isn't a promise.</p>
+      <p class="mute">${o.cost ? `Spread ${o.cost} pts subtracted from every trade. ` : '<b>No spread counted</b>: set the cost per trade above for honest results. '}${o.riskPct}% risk per trade, $${o.pv}/point/lot, minimum ${o.minLot} lot, grades ${esc($('#lsG').selectedOptions[0].textContent)}. Spikes through a stop fill at the candle's extreme. This tests the past; it isn't a promise.</p>
       <h3>Balance ($)</h3>${svgLine(r.equity.map(p => p.value), '#5aa9ff')}
       <h3>By setup</h3><table class="stack">${head('Setup')}<tbody>${grp('type')}</tbody></table>
       <h3>By grade</h3><table class="stack">${head('Grade')}<tbody>${grp('grade')}</tbody></table>
@@ -1139,7 +1139,7 @@ const Replay = {
   restrat() {
     if (!this.c.length) return;
     const setups = [['rpDip', 'dip'], ['rpBrk', 'breakout'], ['rpTlb', 'trendline']].filter(([id]) => $('#' + id).checked).map(x => x[1]);
-    this.strat = setups.length ? Core.levelStrategyScan(this.c, Object.assign(riskOpt(), Lv.opt(), { dir: this.kind === 'boom' ? -1 : 1, minGrade: $('#rpG').value, setups, from: this.k0 })) : { trades: [] };
+    this.strat = setups.length ? Core.levelStrategyScan(this.c, Object.assign(riskOpt(), Lv.opt(), { cost: +S.alCost || 0, dir: this.kind === 'boom' ? -1 : 1, minGrade: $('#rpG').value, setups, from: this.k0 })) : { trades: [] };
     this.seenOpen = new Set(this.strat.trades.filter(t => t.i <= this.k).map(t => t.i)); this.reported = false;
   },
   habits() {

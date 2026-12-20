@@ -593,7 +593,7 @@
         else if ((highSide - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
         else if (j - pos.i >= maxHold) { exit = k.close; why = 'time'; }
         if (exit != null) {
-          const pts = (exit - pos.entry) * d, usd = pts * pos.lot * pv; bal += usd;
+          const pts = (exit - pos.entry) * d - (opt.cost || 0), usd = pts * pos.lot * pv; bal += usd;
           trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / Math.max(1e-9, Math.abs(pos.entry - pos.stop)), balAfter: bal, t1: k.time }));
           pos = null; peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
           if (bal <= 0) { bal = 0; curve.push({ time: k.time, value: bal }); break; }
@@ -674,7 +674,7 @@
         if ((lo - pos.stop) * d <= 0) { const gap = (pos.stop - lo) * d; exit = gap > a ? lo : pos.stop; why = gap > a ? 'spike through stop' : 'stop'; }
         else if ((hi - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
         else if (j - pos.i >= hold) { exit = k.close; why = 'time'; }
-        if (exit != null) { const pts = (exit - pos.entry) * d, usd = pts * pos.lot * pv; bal += usd; trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / pos.risk, balAfter: bal, t1: k.time })); pos = null; if (bal <= 0) break; }
+        if (exit != null) { const pts = (exit - pos.entry) * d - (opt.cost || 0), usd = pts * pos.lot * pv; bal += usd; trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / pos.risk, balAfter: bal, t1: k.time })); pos = null; if (bal <= 0) break; }
       }
       if (pos || j + 1 >= end) continue;
       const k = c[j], p = c[j - 1], body = Math.abs(k.close - k.open), range = k.high - k.low || 1e-9;
