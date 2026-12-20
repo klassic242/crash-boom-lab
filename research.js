@@ -224,6 +224,57 @@
     return { H, n: ch.length, q05: q(0.05), q25: q(0.25), q50: q(0.5), q75: q(0.75), q95: q(0.95), pUp: ch.filter(v => v > 0).length / ch.length };
   }
 
+  // ---------- cycles & patterns ----------
+  // Calm drift and spike rate by UTC hour and by weekday, tested against "same everywhere".
+  function timeBuckets(P, T, kind, by) {
+    const sp = kind ? new Set(detectSpikes(P, kind, 12).idx) : new Set(), K = by === 'hour' ? 24 : 7;
+    const ticks = new Array(K).fill(0), spikes = new Array(K).fill(0), dsum = new Array(K).fill(0), dsq = new Array(K).fill(0), dn = new Array(K).fill(0);
+    for (let i = 1; i < P.length; i++) {
+      const d = new Date(T[i] * 1000), b = by === 'hour' ? d.getUTCHours() : d.getUTCDay();
+      ticks[b]++; if (sp.has(i)) spikes[b]++; else { const v = P[i] - P[i - 1]; dsum[b] += v; dsq[b] += v * v; dn[b]++; }
+    }
+    const totT = ticks.reduce((a, b) => a + b, 0), totS = spikes.reduce((a, b) => a + b, 0), rate = totS / totT;
+    let chi = 0, used = 0; for (let b = 0; b < K; b++) { const e = ticks[b] * rate; if (e >= 5) { chi += (spikes[b] - e) ** 2 / e; used++; } }
+    const allMean = dsum.reduce((a, b) => a + b, 0) / dn.reduce((a, b) => a + b, 0);
+    const rows = ticks.map((t, b) => { const m = dn[b] ? dsum[b] / dn[b] : NaN, sd = dn[b] > 1 ? Math.sqrt(dsq[b] / dn[b] - m * m) : NaN; return { bucket: b, ticks: t, spikeRate: t ? spikes[b] / t : NaN, drift: m, driftZ: dn[b] > 30 ? (m - allMean) / (sd / Math.sqrt(dn[b])) : NaN }; });
+    const maxZ = Math.max(...rows.map(r => Math.abs(r.driftZ)).filter(isFinite));
+    return { by, rows, spikeP: used > 1 ? chiSqP(chi, used - 1) : NaN, driftP: isFinite(maxZ) ? Math.min(1, twoSidedP(maxZ) * K) : NaN, covered: rows.filter(r => r.ticks > 0).length };
+  }
+  // Repeating rhythm: spikes per minute, autocorrelation at 1..120 minute lags.
+  function rhythm(P, T, kind) {
+    const sp = detectSpikes(P, kind, 12).idx; if (sp.length < 50) return null;
+    const t0 = Math.floor(T[0] / 60), t1 = Math.floor(T[T.length - 1] / 60), n = t1 - t0 + 1; if (n < 600) return null;
+    const c = new Float64Array(n); for (const i of sp) c[Math.floor(T[i] / 60) - t0]++;
+    const A = acf(Array.from(c), Math.min(120, Math.floor(n / 5))), lb = ljungBox(A.r, n, A.r.length);
+    const top = A.r.map((v, k) => ({ lag: k + 1, r: v })).sort((x, y) => Math.abs(y.r) - Math.abs(x.r)).slice(0, 3);
+    return { minutes: n, band: A.band, ljungBox: lb, top };
+  }
+  // "Can you feel the drift?" — does a strong calm drift in the last W ticks mean more drift
+  // (and fewer spikes) in the next W ticks? Spikes excluded from the drift measure.
+  function driftPersistence(P, kind, W = 100) {
+    const sp = new Set(detectSpikes(P, kind, 12).idx), past = [], futD = [], futS = [];
+    const calm = (a, b) => { let s = 0; for (let i = a + 1; i <= b; i++) if (!sp.has(i)) s += P[i] - P[i - 1]; return s; };
+    for (let i = W; i + W < P.length; i += W) { past.push(calm(i - W, i)); futD.push(calm(i, i + W)); let s = 0; for (let k = i + 1; k <= i + W; k++) if (sp.has(k)) { s = 1; break; } futS.push(s); }
+    if (past.length < 90) return null;
+    const sorted = [...past].sort((a, b) => a - b), q1 = sorted[Math.floor(sorted.length / 3)], q2 = sorted[Math.floor(2 * sorted.length / 3)];
+    const grp = [[], [], []]; past.forEach((v, i) => grp[v < q1 ? 0 : v < q2 ? 1 : 2].push(i));
+    const sum = g => { const d = g.map(i => futD[i]), m = moments(d); return { n: g.length, nextDrift: m.mean, se: m.sd / Math.sqrt(g.length), spikeChance: wilson(g.filter(i => futS[i]).length, g.length) }; };
+    const lo = sum(grp[0]), mid = sum(grp[1]), hi = sum(grp[2]), z = (hi.nextDrift - lo.nextDrift) / Math.sqrt(hi.se ** 2 + lo.se ** 2);
+    return { W, windows: past.length, slow: lo, normal: mid, fast: hi, z, p: twoSidedP(z) };
+  }
+  // Candle-sequence pattern finder: every 3-candle up/down shape (U/D) and what the next candle did.
+  function candleSequences(c, len = 3) {
+    const cnt = {}; let U = 0, N = 0;
+    for (let i = len; i < c.length - 1; i++) {
+      let key = ''; for (let k = len; k >= 1; k--) key += c[i - k + 1].close >= c[i - k + 1].open ? 'U' : 'D';
+      const nx = c[i + 1], up = nx.close >= nx.open ? 1 : 0, ret = nx.close - nx.open, x = cnt[key] ||= { u: 0, n: 0, s: 0 };
+      x.u += up; x.n++; x.s += ret; U += up; N++;
+    }
+    const base = U / N, K = Object.keys(cnt).length;
+    const rows = Object.entries(cnt).sort().map(([k, x]) => { const w = wilson(x.u, x.n), z = (w.p - base) / Math.sqrt(base * (1 - base) / x.n); return Object.assign(w, { pattern: k, avgNext: x.s / x.n, z, p: Math.min(1, twoSidedP(z) * K) }); });
+    return { len, candles: c.length, baseUp: base, rows, any: rows.some(r => r.p < 0.01 && r.n >= 30) };
+  }
+
   // ---------- full report ----------
   function fullReport(P, T, kind, opt = {}) {
     const n = P.length, out = { n, from: T ? T[0] : null, to: T ? T[n - 1] : null, kind };
@@ -246,6 +297,6 @@
     return out;
   }
 
-  const api = { moments, acf, pacf, ljungBox, runsTest, conditional, fitContinuous, fitIntervals, poissonCounts, streaks, structural, digits, directionModels, spikeModels, rangeAhead, fullReport, signs };
+  const api = { timeBuckets, rhythm, driftPersistence, candleSequences, moments, acf, pacf, ljungBox, runsTest, conditional, fitContinuous, fitIntervals, poissonCounts, streaks, structural, digits, directionModels, spikeModels, rangeAhead, fullReport, signs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Research = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -254,6 +254,13 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
     <label class="c"><input type="checkbox" id="resAuto"> Re-run automatically every 20,000 new ticks and alert me when a finding changes</label>
     <div class="mute" id="resStatus"></div>
   </div>
+  <div class="card">
+    <h3 style="margin-top:0">Cycles &amp; patterns</h3>
+    <p class="mute">Looks for repeating rhythms (time of day, weekday, every-N-minutes), tests whether a strong drift tends to keep drifting, and finds candle-sequence patterns, then checks whether each one is real or just chance.</p>
+    <div class="row"><label class="f">Candles for the pattern finder<select id="cyTf"><option value="60">M1</option><option value="300" selected>M5</option><option value="900">M15</option><option value="1800">M30</option></select></label></div>
+    <button class="pri" id="cyRun">Find cycles &amp; patterns</button>
+  </div>
+  <div id="cyOut"></div>
   <div id="resOut"></div>
   <div id="resPredOut"></div>
   <h3>Research history</h3>

@@ -93,6 +93,50 @@
   function regimeTable(Rs, regs) { const t = {}; Rs.forEach((v, i) => { const x = t[regs[i]] ||= { n: 0, sum: 0, win: 0 }; x.n++; x.sum += v; if (v > 0) x.win++; }); for (const k in t) { t[k].meanR = t[k].sum / t[k].n; t[k].winRate = t[k].win / t[k].n; } return t; }
   function allowedFrom(table, minN = 15) { return Object.keys(table).filter(k => table[k].n >= minN && table[k].meanR > 0).map(Number); }
 
+  // ---------- learning from losses: entry features + skip rules ----------
+  const TICK_FEATS = ['wildness', 'drift speed', 'ticks since the last spike', 'move over the last 50 ticks', 'time of day'];
+  const CANDLE_FEATS = ['wildness', 'trend', 'signal candle size', 'biggest candle in the last 10', 'move over the last 10 candles', 'time of day'];
+  const HOURS = ['00–06 UTC', '06–12 UTC', '12–18 UTC', '18–24 UTC'];
+  function tickFeat(D, i) { // i = the tick the signal was taken on
+    const age = D.ctx.age[i];
+    return [D.F.vol[i], D.F.slope[i], age < 0 ? 99999 : age, (D.P[i] - D.P[Math.max(0, i - 50)]) / D.u, Math.floor((((D.T[i] % 86400) + 86400) % 86400) / 21600)];
+  }
+  function candleFeat(c, F, i) { // i = the signal candle (already closed)
+    let base = 0, m = 0; for (let k = Math.max(1, i - 50); k <= i; k++) { base += c[k].high - c[k].low; m++; } base = base / m || 1e-9;
+    let big = 0; for (let k = Math.max(0, i - 9); k <= i; k++) big = Math.max(big, c[k].high - c[k].low);
+    return [F.vol[i], F.slope[i], (c[i].high - c[i].low) / base, big / base, (c[i].close - c[Math.max(0, i - 10)].close) / base, Math.floor((((c[i].time % 86400) + 86400) % 86400) / 21600)];
+  }
+  // Greedy: up to 2 "skip" rules, each removing one third of a feature (or one time-of-day block),
+  // chosen to raise TRAINING fitness. Rules hold numeric bounds so they work on live data too.
+  function learnRules(X, Rs, minKeep = 30) {
+    const nf = X.length ? X[0].length : 0, hourIdx = nf - 1, cands = [];
+    for (let f = 0; f < nf; f++) {
+      if (f === hourIdx) { for (let h = 0; h < 4; h++) cands.push({ f, lo: h, hi: h + 1, cat: true }); continue; }
+      const v = X.map(x => x[f]).filter(isFinite).sort((a, b) => a - b); if (v.length < 30) continue;
+      const q1 = v[Math.floor(v.length / 3)], q2 = v[Math.floor(2 * v.length / 3)];
+      cands.push({ f, lo: -Infinity, hi: q1, part: 'low' }, { f, lo: q1, hi: q2, part: 'middle' }, { f, lo: q2, hi: Infinity, part: 'high' });
+    }
+    const hit = (r, x) => x[r.f] >= r.lo && x[r.f] < r.hi;
+    let rules = [], keep = Rs.map(() => true), cur = fitness(Rs, minKeep).fit;
+    for (let step = 0; step < 2; step++) {
+      let best = null;
+      for (const r of cands) {
+        const k2 = keep.map((k, i) => k && !hit(r, X[i])), R2 = Rs.filter((_, i) => k2[i]), f2 = fitness(R2, minKeep).fit;
+        if (f2 > cur + 0.01 && (!best || f2 > best.fit)) best = { r, fit: f2, keep: k2 };
+      }
+      if (!best) break; rules.push(best.r); keep = best.keep; cur = best.fit;
+    }
+    return { rules, fit: cur };
+  }
+  const passRules = (rules, x) => !rules || rules.every(r => !(x[r.f] >= r.lo && x[r.f] < r.hi));
+  function describeRule(r, candle) {
+    const name = (candle ? CANDLE_FEATS : TICK_FEATS)[r.f];
+    if (r.cat) return `skip trades at ${HOURS[r.lo]}`;
+    const word = { low: 'in its lowest third', middle: 'in its middle third', high: 'in its highest third' }[r.part];
+    const plain = { 'signal candle size': { high: 'when the signal candle is bigger than usual', low: 'when the signal candle is tiny' }, 'biggest candle in the last 10': { high: 'right after a big spike or candle', low: 'when the last 10 candles were all small' }, 'ticks since the last spike': { low: 'too soon after a spike', high: 'when it has been unusually long since a spike' }, wildness: { high: 'when the market is wild', low: 'when the market is very calm' }, 'move over the last 50 ticks': { high: 'after price has already run up', low: 'after price has just dropped' }, 'move over the last 10 candles': { high: 'after price has already run up', low: 'after price has just dropped' } }[name];
+    return 'skip ' + ((plain && plain[r.part]) || `when ${name} is ${word}`);
+  }
+
   // ---------- adapters to real data ----------
   // tick data: { P, T, kind, u (median tick move), ctx, split, cost }
   function tickParams(family, p, u) { const q = Object.assign({}, p); q.tp = +(p.tp * u).toPrecision(4); q.sl = +(p.sl * u).toPrecision(4); q.hold = Math.round(p.hold); return q; }
@@ -127,6 +171,6 @@
     return { n: m.n, winRate: m.winRate.p, winLo: m.winRate.lo, winHi: m.winRate.hi, meanR: m.ev, ciR: m.evCI, pf: m.pf, maxLosses: m.maxConsecLosses, days, posDays, avgDayPct, worstDayPct, consistent, grade };
   }
 
-  const api = { tickFeatures, candleFeatures, thresholds, regimeAt, regimeName, regimeTable, allowedFrom, tickParams, evalTick, evalCandle, exam, SPACES, FAMILY_NAMES, TICK_FAMILIES, generation, fitness, random, mutate, rng };
+  const api = { tickFeat, candleFeat, learnRules, passRules, describeRule, TICK_FEATS, CANDLE_FEATS, tickFeatures, candleFeatures, thresholds, regimeAt, regimeName, regimeTable, allowedFrom, tickParams, evalTick, evalCandle, exam, SPACES, FAMILY_NAMES, TICK_FAMILIES, generation, fitness, random, mutate, rng };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Evolve = api;
 })(typeof self !== 'undefined' ? self : this);
