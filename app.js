@@ -851,10 +851,12 @@ const AL = {
         let train, test, trainFull, regOf, featOf, isCandle = !isTick, Dc = null;
         if (isTick) { const D0 = this.tickData(sym); if (!D0) continue; D0.cost = +S.alCost || 0; if (D0.T[D0.P.length - 1] - D0.T[D0.split] < 5 * 86400) st.note = 'Exam needs 5+ days of stored ticks to judge day-to-day consistency'; else st.note = ''; train = p => Evolve.evalTick(Core, D0, fam, p, 0, D0.split).R; test = p => Evolve.evalTick(Core, D0, fam, p, D0.split, D0.P.length); trainFull = p => Evolve.evalTick(Core, D0, fam, p, 0, D0.split); regOf = (p, i) => Evolve.regimeAt(D0.F, i, D0.thr); featOf = (p, i) => Evolve.tickFeat(D0, Math.max(0, i - 1)); st.thr = D0.thr; st.dataNote = `${D0.P.length.toLocaleString()} ticks`; }
         else { const D0 = await this.candleData(sym); D0.cost = +S.alCost || 0; Dc = D0; train = p => Evolve.evalCandle(Core, D0, fam, p, 'train').R; test = p => Evolve.evalCandle(Core, D0, fam, p, 'test'); trainFull = p => Evolve.evalCandle(Core, D0, fam, p, 'train'); regOf = (p, i) => D0.F[p.tf] ? Evolve.regimeAt(D0.F[p.tf], i, D0.thr[p.tf]) : 0; featOf = (p, i) => Evolve.candleFeat(D0.byTf[p.tf], D0.F[p.tf], Math.max(1, i - 1)); st.dataNote = 'Deriv candles M5/M15/M30'; }
+        { const cost = +S.alCost || 0; if (st.costAt !== cost) { st.pop = (st.pop || []).map(z => ({ params: z.params })); st.best = null; delete st.exam; st.armed = false; st.trial = false; st.costAt = cost; } }
         Evolve.generation(st, fam, train, { minTrades: isTick ? 40 : 25 });
         st.updated = Date.now();
         if (st.best && (st.gen % 3 === 0 || !st.exam)) { // the exam, on data the search never touched
           const p = st.best.params, tr = trainFull(p), trRegs = tr.idx.map(i => regOf(p, i));
+          { const m = Core.metrics(tr.R.map(v => ({ pnl: v }))), f = Evolve.fitness(tr.R, isTick ? 40 : 25); Object.assign(st.best, { meanR: m.ev, n: m.n, win: m.winRate ? m.winRate.p : NaN, fit: f.fit }); } // training numbers always fresh, with today's spread and data
           const table = Evolve.regimeTable(tr.R, trRegs), allowed = Evolve.allowedFrom(table);
           const t = test(p), teRegs = t.idx.map(i => regOf(p, i)), keep = teRegs.map(r => allowed.includes(r));
           const all = Evolve.exam(Core, t.R, t.times, riskOpt().riskPct);

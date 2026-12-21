@@ -164,7 +164,10 @@
   // tick data: { P, T, kind, u (median tick move), ctx, split, cost }
   function tickParams(family, p, u) { const q = Object.assign({}, p); q.tp = +(p.tp * u).toPrecision(4); q.sl = +(p.sl * u).toPrecision(4); q.hold = Math.round(p.hold); return q; }
   function evalTick(Core, D, family, p, from, to) {
-    const q = tickParams(family, p, D.u), r = Core.backtest(D.P, D.T, D.kind, family, q, { from, to, cost: D.cost || 0, ctx: D.ctx });
+    const q = tickParams(family, p, D.u);
+    // a target smaller than twice the spread can never pay: don't even test it
+    if ((D.cost || 0) > 0 && q.tp < 2 * D.cost) return { R: [], times: [], idx: [], res: { trades: [] }, params: q };
+    const r = Core.backtest(D.P, D.T, D.kind, family, q, { from, to, cost: D.cost || 0, ctx: D.ctx });
     return { R: (r.trades || []).map(t => t.pnl / q.sl), times: (r.trades || []).map(t => t.t1), idx: (r.trades || []).map(t => t.entryI), res: r, params: q };
   }
   // candle data: { byTf: {tf: candles}, dir, risk (balance, riskPct, pv, minLot, lotStep), lv (tol, minTouches), caches }
