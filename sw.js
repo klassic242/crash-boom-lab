@@ -1,6 +1,6 @@
 // Minimal service worker: lets the installed app show notifications and open
 // offline to its last-loaded shell. Market data always comes live from Deriv.
-const C = 'cbl-v5', FILES = ['./', './index.html', './app.js', './core.js', './research.js', './evolve.js', './manifest.webmanifest', './icon-192.png'];
+const C = 'cbl-v8', FILES = ['./', './index.html', './app.js', './core.js', './research.js', './evolve.js', './manifest.webmanifest', './icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

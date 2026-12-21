@@ -54,6 +54,7 @@ svg{display:block;width:100%}
 nav:not(.more) .adv{display:none}
 .td{border-left:4px solid var(--line)}.td.buy{border-left-color:var(--up)}.td.sell{border-left-color:var(--dn)}.td.wait{border-left-color:var(--acc)}.td .say{font-size:18px;font-weight:700;margin:4px 0}
 pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overflow:auto}
+button.sm{padding:5px 10px;font-size:13px;margin-top:6px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="icon" href="icon-192.png">
@@ -86,7 +87,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
   <h2>Auto-Lab</h2>
   <p class="mute">Keeps testing on its own while the app is open. For each market and strategy family it breeds new settings from the best ones so far (exact targets, stops, waits and holds) and scores them only on the older 70% of the data. The best one then sits an exam on the newest 30%, which the search never sees. Only exam results of Strong or Moderate send you live entries, and a strategy that stops passing is switched off again.</p>
   <div class="card">
-    <div class="row"><button class="pri" id="alToggle">Start Auto-Lab</button><span class="mute" id="alStatus"></span></div>
+    <div class="row"><button class="pri" id="alToggle">Start Auto-Lab</button><button id="alExport">Export for Claude</button><span class="mute" id="alStatus"></span></div>
     <div id="alMarkets" class="grid"></div>
     <div class="row" style="margin-top:8px"><label class="f">Spread / cost per trade (points)<input type="number" id="alCost" step="any" value="0"></label></div>
     <p class="mute">Enter your MT5 spread for honest results. Tick strategies need 20,000+ stored ticks per market; candle strategies use up to 3,000 of Deriv's candles on M5, M15 and M30. Live entries are sized from the Risk tab.</p>
@@ -95,6 +96,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overf
   <div class="card" id="alEntries"><span class="mute">None yet. Entries appear only from strategies that passed the exam.</span></div>
   <h3>Leaderboard</h3>
   <div id="alBoard"></div>
+  <div id="alTrades"></div>
 </section>
 <section class="tab" id="t-markets">
   <h2>Markets</h2>

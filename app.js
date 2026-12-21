@@ -351,7 +351,7 @@ const UI = {
     ['iEma', 'iBb', 'iSr', 'iTl', 'iSq', 'iSp'].forEach(i => ($('#' + i).onchange = () => Chart.draw()));
     $('#mOlder').onclick = async e => { e.target.disabled = true; try { await App.loadOlder($('#mSym').value); } catch (er) { log(er.message); } e.target.disabled = false; Chart.draw(); };
     Risk.bind(); Replay.bind();
-    $('#alToggle').onclick = () => AL.toggle(); $('#alCost').onchange = e => { S.alCost = +e.target.value || 0; saveS(); for (const k in AL.st) { const j = AL.st[k]; delete j.exam; j.armed = false; j.pop = (j.pop || []).map(x => ({ params: x.params })); j.best = null; } AL.cdata = {}; AL.data = {}; DB.kvSet('evo', AL.st); AL.render(); };
+    $('#alToggle').onclick = () => AL.toggle(); $('#alExport').onclick = () => EXP.go(); $('#alCost').onchange = e => { S.alCost = +e.target.value || 0; saveS(); for (const k in AL.st) { const j = AL.st[k]; delete j.exam; j.armed = false; j.pop = (j.pop || []).map(x => ({ params: x.params })); j.best = null; } AL.cdata = {}; AL.data = {}; DB.kvSet('evo', AL.st); AL.render(); };
     $('#alMarkets').onchange = e => { const n = e.target.dataset.al; if (!n) return; S.alMarkets = [...document.querySelectorAll('#alMarkets input:checked')].map(i => i.dataset.al); saveS(); if (S.alOn) AL.ensureSubscribed(); AL.render(); };
     $('#resRun').onclick = () => Res.run(); $('#cyRun').onclick = () => Res.cycles(); $('#resPred').onclick = () => Res.predict(); $('#resJson').onclick = () => Res.exportJson();
     $('#resAuto').checked = !!S.resAuto; $('#resAuto').onchange = e => { S.resAuto = e.target.checked; saveS(); };
@@ -872,6 +872,10 @@ const AL = {
             const ex2 = Evolve.exam(Core, t.R.filter((_, i) => k2[i]), t.times.filter((_, i) => k2[i]), riskOpt().riskPct);
             if (ex2.n >= 20 && ex2.meanR > st.exam.meanR) { st.examBeforeRules = st.exam; st.exam = ex2; st.rules = learned.rules; st.ruleNotes = learned.rules.map(r => Evolve.describeRule(r, isCandle)); }
           }
+          { const mask = st.rules ? t.idx.map((_, i) => (!st.allowed || st.allowed.includes(teRegs[i])) && Evolve.passRules(st.rules, featOf(p, t.idx[i]))) : t.idx.map((_, i) => !st.allowed || st.allowed.includes(teRegs[i]));
+            const raw = isTick ? (t.res.trades || []).map(x => ({ t0: x.t0, t1: x.t1, dir: x.dir, entry: x.entry, exit: x.exit, stop: x.entry - x.dir * t.params.sl, tp: x.entry + x.dir * t.params.tp, why: x.outcome, R: x.pnl / t.params.sl, type: Evolve.FAMILY_NAMES[fam] }))
+              : (t.res ? t.res.trades : []).map(x => ({ t0: x.t0, t1: x.t1, dir: Dc.dir, entry: x.entry, exit: x.exit, stop: x.stop, tp: x.tp, why: x.why, R: x.R, type: x.type, grade: x.grade }));
+            st.examTrades = raw.filter((_, i) => mask[i]).slice(-200); st.examTf = isTick ? 0 : p.tf; }
           st.examRegimes = Evolve.regimeTable(t.R, teRegs); st.candle = isCandle; st.examParams = p; st.examAt = Date.now();
           this.applyArm(st, isTick, t);
         }
@@ -884,6 +888,9 @@ const AL = {
   applyArm(st, isTick, t) {
     const pass = ['Strong', 'Moderate'].includes(st.exam.grade), nm = App.info(st.sym).name, fn = Evolve.FAMILY_NAMES[st.fam];
     const was = !!st.armed; st.armed = pass;
+    { const dg = dailyGrade(st.exam), lk = luckCheck(st), wasT = !!st.trial;
+      st.trial = !pass && !isTick && !!dg && dg.g === 'A' && st.exam.n >= 10 && !!lk && lk.tail < 0.05;
+      if (st.trial && !wasT) notify('sig', `TRIAL: ${fn} on ${nm}`, `Daily A and probably not luck (${lk.k}/${lk.n} won), but too few trades to trust. Alerts on, marked TRIAL. Follow on demo only.`); }
     if (isTick) {
       const vk = st.sym + '|' + st.fam, cur = App.val[vk];
       if (pass) App.val[vk] = { rules: st.rules, allowed: st.allowed, thr: st.thr, u: (this.data[st.sym] || {}).u, benchedUntil: (cur && cur.benchedUntil) || 0, grade: st.exam.grade, lastParams: t.params, oos: { n: st.exam.n, winRate: { p: st.exam.winRate }, ev: st.exam.meanR, pf: st.exam.pf }, at: Date.now(), source: 'Auto-Lab', rows: [], combos: st.tried, positiveShare: 0, cost: +S.alCost || 0, objective: 'R per trade', ticks: (this.data[st.sym] || {}).len || 0 };
@@ -897,7 +904,7 @@ const AL = {
   async live() {
     if (!S.alOn || D.status !== 'online' || dayLocked()) return;
     for (const st of Object.values(this.st)) {
-      if (!st.armed || Evolve.TICK_FAMILIES.includes(st.fam) || (st.benchedUntil || 0) > Date.now()) continue;
+      if (!(st.armed || st.trial) || Evolve.TICK_FAMILIES.includes(st.fam) || (st.benchedUntil || 0) > Date.now()) continue;
       const p = st.examParams, c = await Lv.candles(st.sym, p.tf, 1, 60); if (c.length < 200) continue;
       const D1 = { byTf: { [p.tf]: c }, dir: App.info(st.sym).kind === 'boom' ? -1 : 1, risk: riskOpt(), lv: Lv.opt(), caches: {} };
       const opts = Object.assign({}, D1.risk, D1.lv, { dir: D1.dir, from: c.length - 4 });
@@ -908,9 +915,9 @@ const AL = {
       { const F = Evolve.candleFeatures(c), thr = (this.cdata[st.sym] || {}).thr; if (st.allowed && thr && thr[p.tf] && !st.allowed.includes(Evolve.regimeAt(F, c.length - 2, thr[p.tf]))) continue; if (st.rules && !Evolve.passRules(st.rules, Evolve.candleFeat(c, F, c.length - 2))) continue; }
       const k = `${st.sym}|${st.fam}|${c[c.length - 1].time}`; if (this.alerted[k]) continue; this.alerted[k] = 1;
       const side = D1.dir > 0 ? 'BUY' : 'SELL', nm = App.info(st.sym).name, tfn = { 300: 'M5', 900: 'M15', 1800: 'M30' }[p.tf];
-      const e = { t: Date.now(), sym: st.sym, fam: st.fam, side, dir: D1.dir, entry: tr.entry, stop: tr.stop, tp: tr.tp, lot: tr.lot, tf: tfn, type: tr.type, grade: st.exam.grade, state: 'open' };
+      const e = { t: Date.now(), sym: st.sym, fam: st.fam, side, dir: D1.dir, entry: tr.entry, stop: tr.stop, tp: tr.tp, lot: tr.lot, tf: tfn, type: tr.type, grade: st.armed ? st.exam.grade : 'TRIAL', trial: !st.armed, state: 'open' };
       this.entries.unshift(e); this.entries = this.entries.slice(0, 50); save('alEntries', this.entries);
-      notify('sig', `${side} ${nm} (${tfn})`, `${tr.type}: entry ~${fmt(tr.entry, 2)}, stop ${fmt(tr.stop, 2)}, target ${fmt(tr.tp, 2)}, ${tr.lot} lots · Auto-Lab ${st.exam.grade}`);
+      notify('sig', `${st.armed ? '' : 'TRIAL '}${side} ${nm} (${tfn})`, `${tr.type}: entry ~${fmt(tr.entry, 2)}, stop ${fmt(tr.stop, 2)}, target ${fmt(tr.tp, 2)}, ${tr.lot} lots · ${st.armed ? 'Auto-Lab ' + st.exam.grade : 'TRIAL · demo only'}`);
       if (UI.tab === 'auto') this.render();
     }
   },
@@ -935,9 +942,10 @@ const AL = {
   render() {
     const rows = Object.values(this.st).filter(s => this.syms().includes(s.sym)).sort((a, b) => (b.armed - a.armed) || ((b.exam && b.exam.meanR || -9) - (a.exam && a.exam.meanR || -9)));
     const pr = p => p ? esc(Object.entries(p).map(([k, v]) => k + ' ' + (k === 'setups' ? ['dip', 'breakout', 'trendline'].filter((_, i) => v & (1 << i)).join('+') : k === 'tf' ? ({ 300: 'M5', 900: 'M15', 1800: 'M30' }[v]) : k === 'atLevel' ? (v ? 'yes' : 'no') : v)).join(', ')) : '–';
-    $('#alBoard').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Market</th><th>Strategy</th><th>Variants tried</th><th>Best settings (tp/sl in median tick moves for tick strategies)</th><th>Training</th><th>Exam on unseen data</th><th>Status and conditions</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(App.info(s.sym).name)}</td><td>${esc(Evolve.FAMILY_NAMES[s.fam])}</td><td>${(s.tried || 0).toLocaleString()} · gen ${s.gen || 0}</td><td>${pr(s.examParams || (s.best && s.best.params))}</td><td>${s.best ? `${fmt(s.best.meanR, 3)}R/trade, ${pct(s.best.win)} won, n ${s.best.n}` : 'not enough trades yet'}</td><td>${s.exam && s.exam.n ? `${s.exam.n} trades, ${pct(s.exam.winRate)} won, ${fmt(s.exam.meanR, 3)}R/trade (${fmt(s.exam.ciR[0], 3)} to ${fmt(s.exam.ciR[1], 3)}) · profitable ${s.exam.posDays}/${s.exam.days} days · avg ${fmt(s.exam.avgDayPct, 1)}%/day, worst day ${fmt(s.exam.worstDayPct, 1)}% at ${riskOpt().riskPct}% risk${s.note ? ` · ${esc(s.note)}` : ''}` : (s.note ? esc(s.note) : '–')}</td><td><span class="chip g-${esc((s.exam && s.exam.grade || 'No').split(' ')[0])}">${(s.benchedUntil || 0) > Date.now() ? 'BENCHED 24h · ' : s.armed ? 'LIVE · ' : ''}${esc(s.exam ? s.exam.grade : 'searching')}</span>${s.regimeTable ? `<div class="mute" style="white-space:normal">${s.allowed ? 'Only trades in: ' + esc(s.allowed.map(r => Evolve.regimeName(r, s.candle)).join(', ')) : 'Same in all conditions'}${s.examAll && s.allowed ? ` (exam without the filter: ${fmt(s.examAll.meanR, 3)}R/trade)` : ''}${s.ruleNotes ? `<br>Learned from its losses: ${esc(s.ruleNotes.join('; '))}${s.examBeforeRules ? ` (exam ${fmt(s.examBeforeRules.meanR, 3)}R → ${fmt(s.exam.meanR, 3)}R per trade, losing streak ${s.examBeforeRules.maxLosses} → ${s.exam.maxLosses})` : ''}` : ''}</div>` : ''}</td></tr>`).join('')}</tbody></table>
+    $('#alBoard').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Market</th><th>Strategy</th><th>Variants tried</th><th>Best settings (tp/sl in median tick moves for tick strategies)</th><th>Training</th><th>Exam on unseen data</th><th>Status and conditions</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(App.info(s.sym).name)}</td><td>${esc(Evolve.FAMILY_NAMES[s.fam])}</td><td>${(s.tried || 0).toLocaleString()} · gen ${s.gen || 0}</td><td>${pr(s.examParams || (s.best && s.best.params))}</td><td>${s.best ? `${fmt(s.best.meanR, 3)}R/trade, ${pct(s.best.win)} won, n ${s.best.n}` : 'not enough trades yet'}</td><td>${s.exam && s.exam.n ? `${s.exam.n} trades, ${pct(s.exam.winRate)} won, ${fmt(s.exam.meanR, 3)}R/trade (${fmt(s.exam.ciR[0], 3)} to ${fmt(s.exam.ciR[1], 3)}) · profitable ${s.exam.posDays}/${s.exam.days} days · avg ${fmt(s.exam.avgDayPct, 1)}%/day, worst day ${fmt(s.exam.worstDayPct, 1)}% at ${riskOpt().riskPct}% risk${s.note ? ` · ${esc(s.note)}` : ''}` : (s.note ? esc(s.note) : '–')}</td><td><span class="chip g-${esc((s.exam && s.exam.grade || 'No').split(' ')[0])}">${(s.benchedUntil || 0) > Date.now() ? 'BENCHED 24h · ' : s.armed ? 'LIVE · ' : s.trial ? 'TRIAL (demo only) · ' : ''}${esc(s.exam ? s.exam.grade : 'searching')}</span>${dailyGrade(s.exam) ? '<br>' + dailyGrade(s.exam).html : ''}${luckHtml(luckCheck(s), s.tried)}${s.examTrades && s.examTrades.length ? `<br><button class="sm" data-altr="${esc(s.sym + '|' + s.fam)}">Show its trades (${s.examTrades.length})</button>` : ''}${s.regimeTable ? `<div class="mute" style="white-space:normal">${s.allowed ? 'Only trades in: ' + esc(s.allowed.map(r => Evolve.regimeName(r, s.candle)).join(', ')) : 'Same in all conditions'}${s.examAll && s.allowed ? ` (exam without the filter: ${fmt(s.examAll.meanR, 3)}R/trade)` : ''}${s.ruleNotes ? `<br>Learned from its losses: ${esc(s.ruleNotes.join('; '))}${s.examBeforeRules ? ` (exam ${fmt(s.examBeforeRules.meanR, 3)}R → ${fmt(s.exam.meanR, 3)}R per trade, losing streak ${s.examBeforeRules.maxLosses} → ${s.exam.maxLosses})` : ''}` : ''}</div>` : ''}</td></tr>`).join('')}</tbody></table>
       <p class="mute">R = result as a multiple of the risk taken on that trade (1R = won what was risked, −1R = lost it). A 95% win rate with a negative R average still loses money: the exam grades on R, not win rate, and a strategy only goes live if it was also profitable on at least 60% of the exam days. Daily % is what it would have made at your Risk-tab risk per trade. Many variants are tried, so even an exam pass should be confirmed by the live entries' own record.</p>` : '<div class="card mute">Nothing tested yet. Start Auto-Lab; tick strategies wait for 20,000 stored ticks per market.</div>';
     const now = this.syms().map(sym => { const D0 = this.data[sym], x = Store.d[sym]; if (!D0 || !x || x.P.length < 4000) return null; const P = x.P.slice(-4000), F = Evolve.tickFeatures(P, D0.u); return `${esc(App.info(sym).name)}: <b>${esc(Evolve.regimeName(Evolve.regimeAt(F, P.length - 1, D0.thr), false))}</b>`; }).filter(Boolean);
+    $('#alBoard').querySelectorAll('[data-altr]').forEach(b => b.onclick = () => ALT.open(b.dataset.altr));
     $('#alBoard').insertAdjacentHTML('afterbegin', now.length ? `<div class="card"><b>Market conditions now</b><p style="margin:6px 0 0">${now.join(' · ')}</p><p class="mute" style="margin:4px 0 0">Strategies only fire in the conditions where they made money in training and kept making it in the exam.</p></div>` : '');
     $('#alEntries').innerHTML = this.entries.length ? `<table class="stack"><thead><tr><th>Time</th><th>Market</th><th>Side</th><th>Setup</th><th>Entry / stop / target</th><th>Lots</th><th>Result</th></tr></thead><tbody>${this.entries.slice(0, 20).map(e => `<tr><td>${new Date(e.t).toLocaleString()}</td><td>${esc(App.info(e.sym).name)} ${esc(e.tf)}</td><td class="${e.side === 'BUY' ? 'up' : 'dn'}">${e.side}</td><td>${esc(e.type)} (${esc(e.grade)})</td><td>${fmt(e.entry, 2)} / ${fmt(e.stop, 2)} / ${fmt(e.tp, 2)}</td><td>${e.lot}</td><td class="${e.state === 'won' ? 'up' : e.state === 'lost' ? 'dn' : ''}">${esc(e.state || 'open')}${e.R != null ? ' ' + fmt(e.R, 2) + 'R' : ''}</td></tr>`).join('')}</tbody></table><p class="mute">Tick-strategy entries from passed strategies show on the Dashboard and as phone alerts.</p>` : '<span class="mute">None yet. Entries appear only from strategies that passed the exam.</span>';
     this.status();
@@ -1085,6 +1093,140 @@ const Res = {
 };
 setInterval(() => Res.auto(), 60000);
 
+// Daily grade (Sanchy's rule): good profit per day while the worst day loses under 10% of the account.
+function dailyGrade(e) {
+  if (!e || !e.n || !e.days) return null;
+  const share = e.posDays / e.days, worst = -Math.min(0, e.worstDayPct), avg = e.avgDayPct;
+  let g, why;
+  if (avg <= 0 || share < 0.5) { g = 'C'; why = avg <= 0 ? 'loses money on an average day' : 'loses on most days'; }
+  else if (worst < 10 && share >= 0.6) { g = 'A'; why = `+${fmt(avg, 1)}% average day, worst day −${fmt(worst, 1)}%`; }
+  else if (worst < 20) { g = 'B'; why = worst >= 10 ? `worst day −${fmt(worst, 1)}% is over 10%` : 'profitable on too few days'; }
+  else { g = 'C'; why = `worst day −${fmt(worst, 1)}%`; }
+  return { g, why, html: `<span class="chip g-${g === 'A' ? 'Strong' : g === 'B' ? 'Moderate' : 'Weak'}">Daily ${g}</span> <span class="mute">${why}${e.n < 40 ? ` · only ${e.n} trades, too few to trust yet` : ''}</span>` };
+}
+
+// Luck check: how often would RANDOM entries with the same target and stop do this well?
+// With no edge, price hits the target before the stop with chance stop/(target+stop).
+function luckCheck(st) {
+  const tr = (st && st.examTrades) || []; if (tr.length < 5) return null;
+  const n = tr.length, k = tr.filter(t => t.R > 0).length;
+  const p0 = tr.reduce((s, t) => { const sl = Math.abs(t.entry - t.stop), tp = Math.abs(t.tp - t.entry); return s + sl / Math.max(1e-9, sl + tp); }, 0) / n;
+  const lg = x => { let s = 0; for (let i = 2; i <= x; i++) s += Math.log(i); return s; };
+  let tail = 0; for (let j = k; j <= n; j++) tail += Math.exp(lg(n) - lg(j) - lg(n - j) + j * Math.log(Math.max(1e-12, p0)) + (n - j) * Math.log(Math.max(1e-12, 1 - p0)));
+  let L = 0, cur = 0; for (const t of tr) { cur = t.R > 0 ? cur + 1 : 0; L = Math.max(L, cur); }
+  // chance random entries give a win streak at least L long somewhere in n trades
+  let q = new Array(L).fill(0); q[0] = 1; let none = 1;
+  if (L > 0) { for (let i = 0; i < n; i++) { const nx = new Array(L).fill(0); for (let s = 0; s < L; s++) { if (!q[s]) continue; nx[0] += q[s] * (1 - p0); if (s + 1 < L) nx[s + 1] += q[s] * p0; } q = nx; } none = q.reduce((a, b) => a + b, 0); }
+  const m = Math.max(1, st.tried || 1), anyVar = 1 - Math.pow(1 - Math.min(1, tail), m);
+  const verdict = tail < 0.01 ? 'very unlikely to be luck' : tail < 0.05 ? 'probably not luck' : tail < 0.2 ? 'could easily be luck' : 'looks like luck';
+  return { n, k, p0, tail, streak: L, streakP: 1 - none, anyVar, verdict };
+}
+function luckHtml(l, tried) {
+  if (!l) return '';
+  return `<div class="mute" style="white-space:normal"><b>Luck check:</b> with this target and stop, a random entry wins ${pct(l.p0)} of the time. Random entries would win ${l.k}/${l.n} or better ${fmt(l.tail * 100, l.tail < 0.01 ? 2 : 1)}% of the time — <b>${l.verdict}</b>. A ${l.streak}-win streak happens by luck ${fmt(l.streakP * 100, 0)}% of the time. These are exam trades on data the strategy never trained on, so the many versions it tried while evolving don't inflate this.</div>`;
+}
+
+// ---------------- Auto-Lab: see every exam trade ----------------
+const ALT = {
+  key: null, chart: null,
+  open(key) {
+    const st = AL.st[key]; if (!st || !st.examTrades) return; this.key = key;
+    const tr = st.examTrades, nm = esc(App.info(st.sym).name), fn = esc(Evolve.FAMILY_NAMES[st.fam]), tfn = { 0: 'ticks', 300: 'M5', 900: 'M15', 1800: 'M30' }[st.examTf || 0];
+    const days = {}; for (const t of tr) { const d = new Date(t.t0 * 1000).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); (days[d] ||= []).push(t); }
+    const rp = riskOpt().riskPct, side = t => t.dir > 0 ? 'BUY' : 'SELL';
+    const dayRows = Object.entries(days).map(([d, a]) => { const r = a.reduce((s, t) => s + t.R, 0); return `<tr><td>${esc(d)}</td><td>${a.length}</td><td>${a.filter(t => t.R > 0).length}</td><td class="${r >= 0 ? 'up' : 'dn'}">${r >= 0 ? '+' : ''}${fmt(r * rp, 1)}%</td></tr>`; }).join('');
+    const rows = tr.map((t, i) => `<tr data-alt="${i}" style="cursor:pointer"><td>${ts(t.t0)}</td><td><b class="${t.dir > 0 ? 'up' : 'dn'}">${side(t)}</b></td><td>${esc(t.type || '')}${t.grade ? ' ' + esc(t.grade) : ''}</td><td>${fmt(t.entry, 2)}</td><td>${fmt(t.stop, 2)} / ${fmt(t.tp, 2)}</td><td>${fmt(t.exit, 2)} (${esc(t.why || '')})</td><td class="${t.R > 0 ? 'up' : 'dn'}">${t.R > 0 ? '+' : ''}${fmt(t.R * rp, 2)}%</td></tr>`).reverse().join('');
+    $('#alTrades').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${fn} on ${nm} — its exam trades</h3><button class="sm" id="altClose">Close</button></div>
+      <p class="mute">These are the trades behind the exam result, on data it never saw while evolving: only the ones that passed its condition filter and learned rules. Every trade is a <b>${tr[0] && tr[0].dir > 0 ? 'BUY' : 'SELL'}</b> (${st.sym.startsWith('BOOM') ? 'Boom: sell the drift down' : st.sym.startsWith('CRASH') ? 'Crash: buy the drift up' : 'with the trend'}). % is at your ${rp}% risk. <b>Tap a trade to see it on the chart.</b></p>
+      <div id="altChart" style="height:280px;margin:8px 0"></div><div id="altInfo" class="mute"></div>
+      <p>${dailyGrade(st.exam) ? dailyGrade(st.exam).html : ''}</p>${luckHtml(luckCheck(st), st.tried)}<h3>Day by day</h3><table class="stack"><thead><tr><th>Day</th><th>Trades</th><th>Won</th><th>Result</th></tr></thead><tbody>${dayRows}</tbody></table>
+      <h3>Every trade (newest first)</h3><table class="stack"><thead><tr><th>Opened</th><th>Side</th><th>Setup</th><th>Entry</th><th>Stop / target</th><th>Exit</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    $('#altClose').onclick = () => { $('#alTrades').innerHTML = ''; if (this.chart) { this.chart.remove(); this.chart = null; } };
+    $('#alTrades').querySelectorAll('[data-alt]').forEach(r => r.onclick = () => this.show(+r.dataset.alt));
+    $('#alTrades').scrollIntoView({ behavior: 'smooth' });
+    this.show(tr.length - 1);
+  },
+  async show(i) {
+    const st = AL.st[this.key], t = st.examTrades[i]; if (!t) return;
+    if (this.chart) this.chart.remove();
+    this.chart = LightweightCharts.createChart($('#altChart'), { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#9fb0bf' }, grid: { vertLines: { color: '#17212b' }, horzLines: { color: '#17212b' } }, timeScale: { timeVisible: true, secondsVisible: !st.examTf, borderColor: '#24313e' }, rightPriceScale: { borderColor: '#24313e' } });
+    let s;
+    try {
+      if (st.examTf) {
+        const c = await Lv.candles(st.sym, st.examTf, 3, 600), k = c.findIndex(x => x.time >= t.t0);
+        if (k < 0) throw new Error('That trade is older than the candles Deriv returns now.');
+        const e = c.findIndex(x => x.time >= t.t1), part = c.slice(Math.max(0, k - 60), Math.min(c.length, (e < 0 ? k : e) + 15));
+        s = this.chart.addCandlestickSeries({ upColor: '#2ecc71', downColor: '#ff5c5c', wickUpColor: '#2ecc71', wickDownColor: '#ff5c5c', borderVisible: false }); s.setData(part);
+        if (st.fam === 'levels' || st.fam === 'pattern') { const lv = Core.horizontalLevels(c.slice(0, k), Lv.opt()); for (const L of (lv.levels || lv || []).slice(0, 6)) s.createPriceLine({ price: L.price, color: '#5aa9ff55', lineWidth: 1, lineStyle: 2, title: 'level' }); }
+      } else {
+        const D0 = AL.tickData(st.sym); if (!D0) throw new Error('The ticks for this trade are not stored on this phone any more.');
+        let k = D0.T.findIndex(x => x >= t.t0); if (k < 0) throw new Error('Ticks not found.');
+        const e = Math.max(k, D0.T.findIndex(x => x >= t.t1)), pts = []; let last = 0;
+        for (let j = Math.max(0, k - 300); j < Math.min(D0.T.length, e + 100); j++) if (D0.T[j] > last) { pts.push({ time: D0.T[j], value: D0.P[j] }); last = D0.T[j]; }
+        s = this.chart.addLineSeries({ color: '#9fb0bf', lineWidth: 1 }); s.setData(pts);
+      }
+      const win = t.R > 0;
+      s.createPriceLine({ price: t.entry, color: '#e0e6ec', lineWidth: 1, title: 'entry' });
+      s.createPriceLine({ price: t.stop, color: '#ff5c5c', lineWidth: 1, lineStyle: 2, title: 'stop' });
+      s.createPriceLine({ price: t.tp, color: '#2ecc71', lineWidth: 1, lineStyle: 2, title: 'target' });
+      const snap = x => { if (!st.examTf) return x; return Math.floor(x / st.examTf) * st.examTf; };
+      s.setMarkers([{ time: snap(t.t0), position: t.dir > 0 ? 'belowBar' : 'aboveBar', color: t.dir > 0 ? '#2ecc71' : '#ff5c5c', shape: t.dir > 0 ? 'arrowUp' : 'arrowDown', text: t.dir > 0 ? 'BUY' : 'SELL' }, { time: snap(t.t1), position: 'inBar', color: win ? '#2ecc71' : '#ff5c5c', shape: 'circle', text: win ? 'won' : 'lost' }].sort((x, y) => x.time - y.time));
+      this.chart.timeScale().fitContent();
+      $('#altInfo').innerHTML = `<b>${t.dir > 0 ? 'BUY' : 'SELL'}</b> ${ts(t.t0)} · ${esc(t.type || '')}${t.grade ? ' ' + esc(t.grade) : ''} · entry ${fmt(t.entry, 2)}, stop ${fmt(t.stop, 2)}, target ${fmt(t.tp, 2)} → closed ${fmt(t.exit, 2)} at ${esc(t.why || '')}, <span class="${win ? 'up' : 'dn'}">${win ? '+' : ''}${fmt(t.R * riskOpt().riskPct, 2)}%</span>. Dashed blue lines are the levels it saw before entering.`;
+    } catch (err) { $('#altInfo').innerHTML = `<span class="warn">${esc(err.message)}</span>`; }
+  }
+};
+
+// ---------------- export for review ----------------
+const EXP = {
+  text() {
+    const rp = riskOpt().riskPct, L = [], tfn = x => ({ 0: 'ticks', 300: 'M5', 900: 'M15', 1800: 'M30' }[x || 0] || x);
+    L.push('CRASH & BOOM LAB — AUTO-LAB EXPORT', `Exported ${new Date().toString()}`, `Risk per trade ${rp}% · spread ${S.alCost || 0} pts · balance $${riskOpt().balance}`, '');
+    const rows = Object.values(AL.st).filter(s => s.exam && s.exam.n).sort((a, b) => (b.exam.meanR || -9) - (a.exam.meanR || -9));
+    for (const s of rows) {
+      const e = s.exam, p = s.examParams || {}, dg = dailyGrade(e), lk = luckCheck(s), side = App.info(s.sym).kind === 'boom' ? 'SELL' : 'BUY';
+      L.push(`=== ${App.info(s.sym).name} · ${Evolve.FAMILY_NAMES[s.fam]} · ${s.armed ? 'LIVE' : s.trial ? 'TRIAL' : 'off'} ===`);
+      if (s.fam === 'levels') L.push(`Setup: ${side} on ${tfn(p.tf)} at ${['dip', 'breakout', 'trendline'].filter((_, i) => p.setups & (1 << i)).join(' + ')} setups, grade ${p.minGrade}+, close within ${Math.round(p.maxHold)} candles.`);
+      else if (s.fam === 'pattern') L.push(`Setup: ${side} on ${tfn(p.tf)} after a ${p.pattern} candle${p.atLevel ? ' at a level' : ''}, stop ${fmt(p.slAtr, 2)} ATR, target ${fmt(p.rr, 2)}× the stop, close within ${Math.round(p.maxHold)} candles.`);
+      else L.push(`Setup (tick strategy): ${JSON.stringify(p)}`);
+      if (s.allowed) L.push(`Only trades in: ${s.allowed.map(r => Evolve.regimeName(r, s.candle)).join(', ')}`);
+      if (s.ruleNotes) L.push(`Learned from losses: ${s.ruleNotes.join('; ')}`);
+      if (s.best) L.push(`Training: ${s.best.n} trades, ${pct(s.best.win)} won, ${fmt(s.best.meanR, 3)}R/trade`);
+      L.push(`Exam (unseen data): ${e.n} trades, ${pct(e.winRate)} won, ${fmt(e.meanR, 3)}R/trade (range ${fmt(e.ciR[0], 3)} to ${fmt(e.ciR[1], 3)}), PF ${fmt(e.pf, 2)}, longest losing streak ${e.maxLosses}`);
+      L.push(`Days: profitable ${e.posDays}/${e.days}, average ${fmt(e.avgDayPct, 1)}%/day, worst day ${fmt(e.worstDayPct, 1)}% at ${rp}% risk`);
+      L.push(`Grade: ${e.grade} · Daily ${dg ? dg.g + ' (' + dg.why + ')' : '–'} · variants tried ${s.tried || 0}`);
+      if (lk) L.push(`Luck check: random entries win ${pct(lk.p0)}; this record by luck ${fmt(lk.tail * 100, 2)}% (${lk.verdict}); ${lk.streak}-win streak by luck ${fmt(lk.streakP * 100, 0)}%`);
+      const live = AL.entries.filter(x => x.sym === s.sym && x.fam === s.fam && x.R != null);
+      if (live.length) L.push(`Live alerts so far: ${live.length} closed, ${live.filter(x => x.R > 0).length} won, total ${fmt(live.reduce((a, x) => a + x.R, 0), 2)}R`);
+      if (s.examTrades) { L.push('Exam trades (opened UTC | side | setup | entry | stop | target | exit | why | R):'); for (const t of s.examTrades.slice(-40)) L.push([new Date(t.t0 * 1000).toISOString().slice(0, 16).replace('T', ' '), t.dir > 0 ? 'BUY' : 'SELL', (t.type || '') + (t.grade ? ' ' + t.grade : ''), fmt(t.entry, 2), fmt(t.stop, 2), fmt(t.tp, 2), fmt(t.exit, 2), t.why, fmt(t.R, 2)].join(' | ')); }
+      L.push('');
+    }
+    if (!rows.length) L.push('No strategy has finished an exam yet. Leave Auto-Lab running a few minutes.');
+    return L.join('\n');
+  },
+  async go() {
+    const txt = this.text(), name = `auto-lab-${new Date().toISOString().slice(0, 10)}.txt`;
+    try { const f = new File([txt], name, { type: 'text/plain' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Auto-Lab export' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(txt); toast('Copied — paste it into your chat with Claude.'); } catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = name; a.click(); }
+  }
+};
+
+// ---------------- results by time of day ----------------
+function timeOfDay(trades, usdOf = t => t.usd) {
+  if (!trades.length) return '';
+  const B = [[0, 4], [4, 8], [8, 12], [12, 16], [16, 20], [20, 24]], lab = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+  const by = B.map(() => ({ n: 0, w: 0, usd: 0 })); let W = 0;
+  for (const t of trades) { const h = new Date(t.t0 * 1000).getHours(), b = by[Math.floor(h / 4)], u = usdOf(t); b.n++; b.usd += u; if (u > 0) { b.w++; W++; } }
+  const N = trades.length, p = W / N; let chi = 0, df = -1;
+  for (const b of by) if (b.n) { df++; const ew = b.n * p, el = b.n * (1 - p); if (ew > 0) chi += (b.w - ew) ** 2 / ew; if (el > 0) chi += (b.n - b.w - el) ** 2 / el; }
+  const pv = df > 0 ? Core.chiSqP(chi, df) : NaN, small = N < 60;
+  const best = by.map((b, i) => ({ b, i })).filter(x => x.b.n).sort((x, y) => y.b.usd - x.b.usd)[0];
+  const verdict = small ? `Only ${N} trades — far too few to tell whether time of day matters. You need about 60+ (10+ in each block).`
+    : pv < 0.01 ? `Win rate really does differ by time of day (chance of this being luck: ${fmt(pv * 100, 1)}%). Best block: ${lab(B[best.i][0])}–${lab(B[best.i][1] % 24)}. Check it holds on fresh data before relying on it.`
+    : `No real time-of-day effect: the differences look like luck (chance of luck: ${fmt(pv * 100, 0)}%). Trading at any hour gives about the same odds.`;
+  return `<h3>By time of day (your phone's time)</h3><div class="${!small && pv < 0.01 ? 'go' : 'mute'}" style="margin-bottom:6px">${verdict}</div><table class="stack"><thead><tr><th>Hours</th><th>Trades</th><th>Won</th><th>Profit</th></tr></thead><tbody>${by.map((b, i) => `<tr><td>${lab(B[i][0])}–${lab(B[i][1] % 24)}</td><td>${b.n}${b.n && b.n < 10 ? ' <span class="mute">(small)</span>' : ''}</td><td>${b.n ? pct(b.w / b.n) : '–'}</td><td class="${b.usd >= 0 ? 'up' : 'dn'}">${b.n ? '$' + fmt(b.usd, 2) : '–'}</td></tr>`).join('')}</tbody></table>`;
+}
+
 // ---------------- compounding test ----------------
 const CP = {
   user(sym) {
@@ -1111,6 +1253,7 @@ const CP = {
     <div class="card"><div class="grid">${[['Each win', `+${u.gainPct}%`], ['Each full stop-out', `about −${fmt(ex.lossPct, 1)}%`], ['Win rate needed for your minimum', pct(ex.needWin)], ['Lowest balance on the way', `$${fmt(st.low, 2)}`], ['Odds of blowing the account in ' + u.N + ' trades', pct(st.mcBlown)], ['Odds of ending in profit', pct(st.mcProfit)]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="big" style="font-size:17px">${v}</div></div>`).join('')}</div>
     <p class="mute">The odds come from reshuffling this strategy's real trade results 4,000 times. Spread ${u.cost} pts counted. A spike through the stop fills at the candle's worst price, so some losses are bigger than a normal stop-out.${run.skipped ? ` ${run.skipped} setups skipped because the lot was below the minimum.` : ''}</p>
     ${extra || ''}
+    ${timeOfDay(run.trades.slice(0, u.N))}
     <h3>Balance ($)</h3>${svgLine(path, '#5aa9ff')}
     <table class="stack"><thead><tr><th>#</th><th>Opened</th><th>Lots</th><th>Result</th><th>Change</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   },
@@ -1186,6 +1329,7 @@ const LS = {
       <h3>Balance ($)</h3>${svgLine(r.equity.map(p => p.value), '#5aa9ff')}
       <h3>By setup</h3><table class="stack">${head('Setup')}<tbody>${grp('type')}</tbody></table>
       <h3>By grade</h3><table class="stack">${head('Grade')}<tbody>${grp('grade')}</tbody></table>
+      ${timeOfDay(r.trades)}
       <h3>Last 50 trades</h3><table class="stack"><thead><tr><th>Opened</th><th>Setup</th><th>Grade</th><th>Lots</th><th>Entry → exit</th><th>Result</th></tr></thead><tbody>${r.trades.slice(-50).reverse().map(t => `<tr><td>${ts(t.t0)}</td><td>${esc(t.type)}</td><td>${t.grade}</td><td>${t.lot}</td><td>${fmt(t.entry, 2)} → ${fmt(t.exit, 2)} (${esc(t.why)})</td><td class="${t.usd > 0 ? 'up' : 'dn'}">$${fmt(t.usd, 2)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 };
@@ -1654,6 +1798,6 @@ function exportCsv(name, head, rows) {
   } catch { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast('Copied CSV to clipboard')); }
 }
 
-window.CBL = { CP, Today, AL, Res, App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
+window.CBL = { EXP, ALT, CP, Today, AL, Res, App, Store, D, Core, Signals, Review, Plan, Lv, Risk, Replay, LS }; // for debugging in the console
 App.init();
 }
