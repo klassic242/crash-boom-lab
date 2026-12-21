@@ -600,7 +600,7 @@
         }
       }
       curve.push({ time: c[j].time, value: bal });
-      if (pos || j + 1 >= (opt.live ? c.length : end)) continue; // live mode: a signal on the last closed candle enters on the forming one
+      if (pos || j + 1 >= end) continue;
       // look for a new setup on the candle that just closed (j)
       const k = c[j], p = c[j - 1]; let sig = null;
       if (setups.includes('dip')) for (const L of levels) {
@@ -681,7 +681,7 @@
         else if (j - pos.i >= hold) { exit = k.close; why = 'time'; }
         if (exit != null) { const pts = (exit - pos.entry) * d - (opt.cost || 0), usd = pts * pos.lot * pv; bal += usd; trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / pos.risk, balAfter: bal, t1: k.time })); pos = null; if (bal <= 0) break; }
       }
-      if (pos || j + 1 >= (opt.live ? c.length : end)) continue; // live mode: a signal on the last closed candle enters on the forming one
+      if (pos || j + 1 >= end) continue;
       const k = c[j], p = c[j - 1], body = Math.abs(k.close - k.open), range = k.high - k.low || 1e-9;
       let ok = false;
       if (pat === 'engulf') ok = (k.close - k.open) * d > 0 && (p.close - p.open) * d < 0 && (k.close - p.open) * d >= 0 && (k.open - p.close) * d <= 0;
