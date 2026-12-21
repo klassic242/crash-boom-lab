@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crash & Boom Lab</title>
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="C&B Lab">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0f14;--panel:#121921;--line:#1f2a35;--ink:#e6edf3;--mute:#8b9bab;--acc:#f5c542;--up:#2ecc8f;--dn:#ff5c6c;--blue:#5aa9ff;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.num,td,.big{font-variant-numeric:tabular-nums}
+header{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;font-weight:700;flex:1}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--dn);flex:none}.dot.on{background:var(--up)}.dot.wait{background:var(--acc)}
+#status{font-size:13px;color:var(--mute)}
+main{padding:12px 12px calc(84px + env(safe-area-inset-bottom));max-width:1100px;margin:0 auto}
+section.tab{display:none}section.tab.on{display:block}
+h2{font-size:22px;margin:4px 0 10px;line-height:1.15}h3{font-size:16px;margin:16px 0 8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi .l{font-size:13px;color:var(--mute)}.kpi .big{font-size:22px;font-weight:700}
+.stop{background:#3a1218;border:1px solid #7a2430;color:#ffb3bd;border-radius:12px;padding:14px;font-size:17px;font-weight:700;margin-bottom:12px}.go{background:#10301f;border:1px solid #1f6a43;color:#9ff0c6;border-radius:12px;padding:14px;font-size:17px;font-weight:700;margin-bottom:12px}
+.mute{color:var(--mute);font-size:13px}.up{color:var(--up)}.dn{color:var(--dn)}.acc{color:var(--acc)}
+.warn{background:#2a2310;border:1px solid #5a4a14;color:#f3dc8a;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500;font-size:13px}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:#18212b;border:1px solid #2a3846;border-radius:10px;min-height:44px;padding:0 12px}
+button{cursor:pointer;font-weight:600}button.pri{background:var(--acc);color:#141000;border-color:var(--acc)}button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute);flex:1 1 120px}
+label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}label.c input{min-height:auto;width:22px;height:22px}
+.chip{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;background:#223040}
+.g-Strong{background:#15402e;color:#7ff0bd}.g-Moderate{background:#3b3412;color:#f5dc7a}.g-Weak{background:#3a2a16;color:#f2b56b}.g-Invalid,.g-No{background:#3a1a20;color:#ff9aa6}
+#chart{height:52vh;min-height:300px}#rsi{height:110px;margin-top:6px}
+.bar{display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0}.bar .t{width:92px;flex:none;color:var(--mute)}.bar .b{flex:1;background:#18212b;border-radius:4px;height:16px;position:relative}.bar .b i{position:absolute;inset:0 auto 0 0;background:var(--blue);border-radius:4px}.bar .b u{position:absolute;top:-2px;bottom:-2px;border-left:2px solid var(--acc)}.bar .v{width:120px;flex:none;text-align:right}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#0e141b;border-top:1px solid var(--line);display:flex;overflow-x:auto;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1 0 auto;min-width:76px;border:0;border-radius:0;background:none;color:var(--mute);font-size:13px;font-weight:600;min-height:56px}nav button.on{color:var(--acc);box-shadow:inset 0 3px 0 var(--acc)}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:9;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#toast div{background:#1e2a36;border:1px solid #33475a;border-radius:10px;padding:10px 12px;font-size:14px;box-shadow:0 6px 20px #0008}
+svg{display:block;width:100%}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--mute);font-size:13px}.stack td:empty{display:none}.stack td:first-child{padding-inline-start:0;font-weight:700}.stack td:first-child::before{display:none}}
+nav:not(.more) .adv{display:none}
+.td{border-left:4px solid var(--line)}.td.buy{border-left-color:var(--up)}.td.sell{border-left-color:var(--dn)}.td.wait{border-left-color:var(--acc)}.td .say{font-size:18px;font-weight:700;margin:4px 0}
+pre{white-space:pre-wrap;font-size:12px;color:var(--mute);max-height:220px;overflow:auto}
+button.sm{padding:5px 10px;font-size:13px;margin-top:6px}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<link rel="icon" href="icon-192.png">
+</head>
+<body>
+<header><span class="dot" id="dot"></span><h1>Crash &amp; Boom Lab</h1><span id="status">offline</span></header>
+<main>
+
+<section class="tab on" id="t-today">
+  <h2 id="tdHead">Today</h2>
+  <div id="tdStatus"></div>
+  <div id="tdNext"></div>
+  <div id="tdMarkets"></div>
+  <div class="card" id="tdLab"></div>
+  <p class="mute">Plain-English summary of everything the app knows right now. Tap More at the bottom for the detailed tools.</p>
+</section>
+
+<section class="tab" id="t-dash">
+  <h2>Dashboard</h2>
+  <div class="grid" id="dashKpi"></div>
+  <h3>Data coverage</h3>
+  <div class="card"><table id="coverage" class="stack"></table></div>
+  <h3>Recent signals</h3>
+  <div class="card" id="recentSignals"><span class="mute">No signals yet. The scanner only signals when a strategy has passed out-of-sample validation on that market.</span></div>
+  <h3>Activity log</h3>
+  <div class="card"><pre id="log"></pre></div>
+</section>
+
+
+<section class="tab" id="t-auto">
+  <h2>Auto-Lab</h2>
+  <p class="mute">Keeps testing on its own while the app is open. For each market and strategy family it breeds new settings from the best ones so far (exact targets, stops, waits and holds) and scores them only on the older 70% of the data. The best one then sits an exam on the newest 30%, which the search never sees. Only exam results of Strong or Moderate send you live entries, and a strategy that stops passing is switched off again.</p>
+  <div class="card">
+    <div class="row"><button class="pri" id="alToggle">Start Auto-Lab</button><button id="alExport">Export for Claude</button><button id="alCopyAlerts">Copy for alerts server</button><span class="mute" id="alStatus"></span></div>
+    <div id="alMarkets" class="grid"></div>
+    <div class="row" style="margin-top:8px"><label class="f">Spread / cost per trade (points)<input type="number" id="alCost" step="any" value="0"></label></div>
+    <p class="mute">Enter your MT5 spread for honest results. Tick strategies need 20,000+ stored ticks per market; candle strategies use up to 3,000 of Deriv's candles on M5, M15 and M30. Live entries are sized from the Risk tab.</p>
+  </div>
+  <h3>Live entries</h3>
+  <div class="card" id="alEntries"><span class="mute">None yet. Entries appear only from strategies that passed the exam.</span></div>
+  <h3>Leaderboard</h3>
+  <div id="alNext"></div>
+  <div id="alBoard"></div>
+  <div id="alTrades"></div>
+</section>
+<section class="tab" id="t-markets">
+  <h2>Markets</h2>
+  <div class="row">
+    <select id="mSym" aria-label="Instrument"></select>
+    <select id="mTf" aria-label="Timeframe">
+      <option value="tick">Tick</option><option value="60">1m</option><option value="300">5m</option><option value="900">15m</option><option value="1800">30m</option><option value="3600">1h</option><option value="14400">4h</option><option value="86400">1D</option>
+    </select>
+    <button id="mOlder">Load older ticks</button>
+  </div>
+  <div class="row">
+    <label class="c"><input type="checkbox" id="iEma" checked> EMA 20/50</label>
+    <label class="c"><input type="checkbox" id="iBb"> Bollinger</label>
+    <label class="c"><input type="checkbox" id="iSr" checked> Wick levels (H4/H1/M30)</label>
+    <label class="c"><input type="checkbox" id="iTl" checked> Counter-trendlines</label>
+    <label class="c"><input type="checkbox" id="iSq" checked> Squeeze box</label>
+    <label class="c"><input type="checkbox" id="iSp" checked> Spike markers</label>
+  </div>
+  <div class="card" style="padding:6px"><div id="chart"></div><div id="rsi"></div></div>
+  <div class="mute" id="mInfo"></div>
+  <h3>Trade plan</h3>
+  <div id="mPlan"><span class="mute">Pick a candle timeframe above to build the plan.</span></div>
+  <h3>Plan journal</h3>
+  <div class="card" id="mJournal"></div>
+  <h3>Level map</h3>
+  <p class="mute">Prices where wicks on H4, H1 and M30 bunched up, nearest first. Thicker chart lines line up on more than one timeframe.</p>
+  <div class="card" id="mLevels"><span class="mute">Pick a candle timeframe above to load levels.</span></div>
+</section>
+
+<section class="tab" id="t-scan">
+  <h2>Scanner</h2>
+  <p class="mute">Live, from 1-minute candles built from stored ticks. "No trade" is the normal state.</p>
+  <div class="card"><table id="scanTable" class="stack"></table></div>
+</section>
+
+<section class="tab" id="t-strat">
+  <h2>Strategies</h2>
+  <p class="mute">Each strategy is validated per market with chronological walk-forward: parameters are picked on earlier data and scored only on later, unseen data. Live signals use the grade from that out-of-sample score.</p>
+  <div class="row"><select id="vSym" aria-label="Market to validate"></select><label class="c"><input type="checkbox" id="vWin"> Optimise for win rate instead of expected value</label></div>
+  <div id="stratList"></div>
+</section>
+
+<section class="tab" id="t-bt">
+  <h2>Backtesting</h2>
+  <div class="card">
+    <div class="row">
+      <label class="f">Market<select id="bSym"></select></label>
+      <label class="f">Strategy<select id="bStrat"></select></label>
+    </div>
+    <div class="row" id="bParams"></div>
+    <div class="row">
+      <label class="f">From<input type="datetime-local" id="bFrom"></label>
+      <label class="f">To<input type="datetime-local" id="bTo"></label>
+      <label class="f">Cost per trade (points)<input type="number" id="bCost" step="any" value="0"></label>
+    </div>
+    <div class="mute" id="bScale"></div>
+    <div class="row" style="margin-top:8px"><button class="pri" id="bRun">Run backtest</button><button id="bCompare">Compare all strategies</button><button id="bCsv">Export trades CSV</button></div>
+  </div>
+  <div id="bOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Your level strategies, with risk</h3>
+    <p class="mute">Dip at a wick level that closes back on the right side, breakout body close through a level, and counter-trendline break. Crash buys, Boom sells. Lines are rebuilt as the test walks forward, every trade is sized from the Risk tab (balance, risk %, $ per point, minimum lot) and compounds, and spikes through a stop fill at the worst price of that candle.</p>
+    <div class="row">
+      <label class="f">Timeframe<select id="lsTf"><option value="300">M5</option><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option></select></label>
+      <label class="f">Only take grades<select id="lsG"><option value="C">All</option><option value="B+" selected>B+ and up</option><option value="A">A and up</option><option value="A+">A+ only</option></select></label>
+      <label class="f">Max hold (candles)<input type="number" id="lsHold" value="48" min="1"></label>
+      <label class="f">Direction<select id="lsDir"><option value="auto">Auto (Crash buy, Boom sell)</option><option value="buy">Buy setups</option><option value="sell">Sell setups</option></select></label>
+    </div>
+    <div class="row"><label class="c"><input type="checkbox" id="lsDip" checked> Dip at level</label><label class="c"><input type="checkbox" id="lsBrk" checked> Breakout close</label><label class="c"><input type="checkbox" id="lsTl" checked> Trendline break</label></div>
+    <div class="mute" id="lsRisk"></div>
+    <div class="row" style="margin-top:8px"><button class="pri" id="lsRun">Backtest my levels</button><button id="lsReplay">Watch it in Replay</button></div>
+  </div>
+  <div id="lsOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Compounding test</h3>
+    <p class="mute">Every winning trade is sized to make your chosen % of the <b>current</b> balance, so lots grow as the account grows. It uses the market and direction from the card above, Deriv's real candles, and your target and stop in points. "Evolve" breeds better entry settings and learns skip rules from the losing trades on older data, then tests them on the newest 30%.</p>
+    <div class="row">
+      <label class="f">Starting balance ($)<input type="number" id="cpBal" value="100" step="any"></label>
+      <label class="f">Gain per winning trade (%)<input type="number" id="cpGain" value="18" step="any"></label>
+      <label class="f">Lowest acceptable average per trade (%)<input type="number" id="cpMin" value="16" step="any"></label>
+    </div>
+    <div class="row">
+      <label class="f">Target (points per trade)<input type="number" id="cpTp" value="5" step="any"></label>
+      <label class="f">Stop (points per trade)<input type="number" id="cpSl" value="10" step="any"></label>
+      <label class="f">Number of trades<input type="number" id="cpN" value="20" min="1"></label>
+    </div>
+    <div class="row">
+      <label class="f">Entries from<select id="cpSrc"><option value="levels">Your levels (setups + grade above)</option><option value="pattern">Candle patterns</option></select></label>
+      <label class="f">Pattern<select id="cpPat"><option value="engulf">Engulfing</option><option value="pin">Pin bar</option><option value="momentum">Momentum</option></select></label>
+      <label class="f">Timeframe<select id="cpTf"><option value="300">M5</option><option value="900" selected>M15</option><option value="1800">M30</option></select></label>
+      <label class="f">Max lot (MT5 limit)<input type="number" id="cpMax" value="290" step="any"></label>
+    </div>
+    <div class="row"><button class="pri" id="cpRun">Run compounding test</button><button id="cpEvo">Evolve to fix mistakes</button></div>
+  </div>
+  <div id="cpOut"></div>
+</section>
+
+<section class="tab" id="t-stats">
+  <h2>Statistics</h2>
+  <div class="card">
+    <h3 style="margin-top:0">Spike research lab</h3>
+    <div class="row">
+      <label class="f">Market<select id="sSym"></select></label>
+      <label class="f">Look-ahead window (ticks)<input type="number" id="sH" value="20" min="1"></label>
+      <label class="f">Spike threshold (× median tick move)<input type="number" id="sMult" value="12" min="3"></label>
+    </div>
+    <div class="row"><button class="pri" id="sRun">Analyse</button><button id="sAll">Compare all markets</button></div>
+  </div>
+  <div id="sOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Do my lines hold?</h3>
+    <p class="mute">Tests your wick-to-wick levels, counter-trendlines and consolidation breakouts on Deriv's own candle history for the market picked above.</p>
+    <div class="row"><label class="f">Timeframe<select id="lTf"><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option><option value="14400">H4</option></select></label></div>
+    <button class="pri" id="lRun">Test my lines</button>
+  </div>
+  <div id="lOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Review my trades</h3>
+    <p class="mute">Load your MT5 trade history as a CSV (columns: close_time, symbol, side, lots, open_price, close_price, profit; times in MT5 server time). Each entry is checked against the levels, trendlines and H4 trend that existed at that moment. Your file stays on your phone.</p>
+    <div class="row"><input type="file" id="rvFile" accept=".csv,text/csv,text/plain"></div>
+    <label class="f">…or paste the rows here<textarea id="rvText" rows="3" style="font:inherit;font-size:16px;color:var(--ink);background:#18212b;border:1px solid #2a3846;border-radius:10px;padding:8px"></textarea></label>
+    <div class="row" style="margin-top:8px"><button class="pri" id="rvRun">Review my trades</button></div>
+  </div>
+  <div id="rvOut"></div>
+  <h3>Signal track record</h3>
+  <div class="card" id="sigStats"></div>
+</section>
+
+
+<section class="tab" id="t-risk">
+  <h2>Risk & lot size</h2>
+  <p class="mute">For trading on Deriv MT5. Check your symbol's numbers once in MT5: hold the symbol in Market Watch → Specification.</p>
+  <div class="card">
+    <div class="row">
+      <label class="f">Market<select id="rSym"></select></label>
+      <label class="f">Balance ($)<input type="number" id="rBal" step="any" value="100"></label>
+      <label class="f">Risk per trade (%)<input type="number" id="rPct" step="any" value="2"></label>
+    </div>
+    <div class="row">
+      <label class="f">Stop distance (points)<input type="number" id="rStop" step="any"></label>
+      <label class="f">Target (points)<input type="number" id="rTp" step="any" value="2"></label>
+      <label class="f">$ per 1 point per 1 lot<input type="number" id="rPv" step="any" value="1"></label>
+    </div>
+    <div class="row">
+      <label class="f">Minimum lot<input type="number" id="rMin" step="any" value="0.2"></label>
+      <label class="f">Lot step<input type="number" id="rStep" step="any" value="0.01"></label>
+      <label class="f">Your win rate (%)<input type="number" id="rWin" step="any" value="84"></label>
+    </div>
+    <div class="mute" id="rSpike"></div>
+  </div>
+  <div id="rOut"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Today</h3>
+    <div class="row">
+      <label class="f">Daily loss limit (% of start balance)<input type="number" id="dLoss" step="any" value="6"></label>
+      <label class="f">Daily profit target (% of start balance)<input type="number" id="dWin" step="any" value="20"></label>
+    </div>
+    <div class="row">
+      <label class="f">Trade result ($, minus for a loss)<input type="number" id="dAmt" step="any"></label>
+      <button class="pri" id="dAdd">Log trade</button><button id="dReset">New day</button>
+    </div>
+    <div class="row"><label class="f">Cool-down after a loss (minutes)<input type="number" id="dCool" value="15" min="0"></label></div>
+    <div id="dLots"></div>
+    <div id="dOut"></div>
+  </div>
+</section>
+
+
+<section class="tab" id="t-research">
+  <h2>Research</h2>
+  <p class="mute">Tick-level maths on the real ticks stored on this phone: randomness tests, distributions, spike intervals, streaks, digits, and competing prediction models. Every model is trained on the older 70% of ticks and scored only on the newest 30% against the historical-frequency baseline.</p>
+  <div class="card">
+    <div class="row">
+      <label class="f">Market<select id="resSym"></select></label>
+      <label class="f">Prediction horizon (ticks)<select id="resH"><option>1</option><option>2</option><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
+    </div>
+    <div class="row">
+      <button class="pri" id="resRun">Run full research</button><button id="resPred">Run predictions</button><button id="resJson">Export JSON</button>
+    </div>
+    <label class="c"><input type="checkbox" id="resAuto"> Re-run automatically every 20,000 new ticks and alert me when a finding changes</label>
+    <div class="mute" id="resStatus"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Cycles &amp; patterns</h3>
+    <p class="mute">Looks for repeating rhythms (time of day, weekday, every-N-minutes), tests whether a strong drift tends to keep drifting, and finds candle-sequence patterns, then checks whether each one is real or just chance.</p>
+    <div class="row"><label class="f">Candles for the pattern finder<select id="cyTf"><option value="60">M1</option><option value="300" selected>M5</option><option value="900">M15</option><option value="1800">M30</option></select></label></div>
+    <button class="pri" id="cyRun">Find cycles &amp; patterns</button>
+  </div>
+  <div id="cyOut"></div>
+  <div id="resOut"></div>
+  <div id="resPredOut"></div>
+  <h3>Research history</h3>
+  <div class="card" id="resHist"><span class="mute">No runs yet.</span></div>
+</section>
+<section class="tab" id="t-replay">
+  <h2>Replay</h2>
+  <p class="mute">Real Deriv candles played forward one at a time. Lines are drawn only from candles you've already seen, and strategy results show only once they've happened.</p>
+  <div class="row">
+    <select id="rpSym" aria-label="Market"></select>
+    <select id="rpTf" aria-label="Timeframe"><option value="300">M5</option><option value="900">M15</option><option value="1800" selected>M30</option><option value="3600">H1</option></select>
+    <select id="rpStart" aria-label="Start"><option value="random">Random point</option><option value="date">From a date</option></select>
+    <input type="date" id="rpDate" aria-label="Start date">
+    <select id="rpDir" aria-label="Direction for other markets"><option value="buy">Other markets: buys</option><option value="sell">Other markets: sells</option></select>
+    <button class="pri" id="rpLoad">Load</button>
+  </div>
+  <div class="card" style="padding:6px"><div id="rpChart" style="height:46vh;min-height:280px"></div></div>
+  <div class="row">
+    <button id="rpBack" aria-label="Step back">◀ Back</button><button class="pri" id="rpPlay">Play</button><button id="rpStep" aria-label="Step forward">Step ▶</button>
+    <select id="rpSpeed" aria-label="Speed"><option value="1">1 candle/s</option><option value="3" selected>3/s</option><option value="8">8/s</option><option value="20">20/s</option></select>
+  </div>
+  <div class="row">
+    <label class="c"><input type="checkbox" id="rpLv" checked> Wick levels</label><label class="c"><input type="checkbox" id="rpTl" checked> Trendlines</label><label class="c"><input type="checkbox" id="rpSt" checked> Strategy trades</label>
+  </div>
+  <div class="mute" id="rpInfo"></div>
+  <div class="card">
+    <h3 style="margin-top:0">Auto-trade your strategies</h3>
+    <p class="mute">The strategy takes its own trades as the candles play: same rules as the backtest, sized from your Risk tab. Entry, stop and target lines show while a trade is open.</p>
+    <div class="row"><label class="c"><input type="checkbox" id="rpDip" checked> Dip at level</label><label class="c"><input type="checkbox" id="rpBrk" checked> Breakout close</label><label class="c"><input type="checkbox" id="rpTlb" checked> Trendline break</label></div>
+    <div class="row">
+      <label class="f">Only take grades<select id="rpG"><option value="C">All</option><option value="B+" selected>B+ and up</option><option value="A">A and up</option><option value="A+">A+ only</option></select></label>
+      <label class="f">Test size (trades)<select id="rpN"><option value="20">20</option><option value="40" selected>40</option><option value="50">50</option><option value="80">80</option><option value="100">100</option></select></label>
+    </div>
+    <div class="row"><label class="c"><input type="checkbox" id="rpPause"> Pause when a trade opens</label></div>
+    <div class="row"><button class="pri" id="rpRunN">Jump to result</button><button id="rpRestart">Restart from start point</button></div>
+    <div id="rpScore"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Market habits</h3>
+    <div id="rpHabits"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Odds meter</h3>
+    <p class="mute">Uses only candles you've already seen. For every past candle it asks: if you'd bought (sold on Boom) at that close, did price reach your target before your stop? It uses the target and stop from Practice trade below, or 1 and 1.5 ATR if they're blank.</p>
+    <div id="rpOdds"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Practice trade</h3>
+    <div class="row">
+      <label class="f">Lots<input type="number" id="rpLot" step="any" value="0.2"></label>
+      <label class="f">Stop (points, blank = none)<input type="number" id="rpSl" step="any"></label>
+      <label class="f">Target (points, blank = none)<input type="number" id="rpTp" step="any"></label>
+    </div>
+    <div class="row"><button id="rpBuy" style="background:#15402e;border-color:#1f6a43">Buy</button><button id="rpSell" style="background:#3a1a20;border-color:#7a2430">Sell</button><button id="rpClose">Close</button></div>
+    <div id="rpPos" class="big" style="font-size:18px"></div>
+    <div id="rpLog"></div>
+  </div>
+</section>
+<section class="tab" id="t-set">
+  <h2>Settings</h2>
+  <div class="card">
+    <h3 style="margin-top:0">Connection</h3>
+    <div class="row">
+      <label class="f">Endpoint<select id="cfgEp"><option value="auto">Auto (current API, fall back to legacy v3)</option><option value="current">Current public API</option><option value="legacy">Legacy WebSocket v3</option></select></label>
+      <label class="f">Legacy app_id<input id="cfgApp" inputmode="numeric"></label>
+    </div>
+    <button id="cfgReconnect">Reconnect</button>
+    <p class="mute">app_id 1089 is Deriv's shared testing id. Register your own free app_id at developers.deriv.com for a stable connection.</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Markets to monitor</h3>
+    <div id="cfgSyms" class="grid"></div>
+    <h3>Other Deriv markets</h3>
+    <p class="mute">Anything in Deriv's live feed: stock indices, stocks, forex, and more. Levels, trendlines, Trade plan, Replay and Backtest all work on them. The spike tools and Auto-Lab's tick strategies are only for Crash and Boom. Single stocks trade only in market hours.</p>
+    <input id="xtSearch" placeholder="Search, e.g. Anthropic, US Tech 100" aria-label="Search markets" style="width:100%;margin-bottom:8px">
+    <div id="xtList" class="grid"></div>
+    <div class="row" style="margin-top:8px"><label class="f">History pages to pull on first load (5,000 ticks each)<input type="number" id="cfgPages" min="1" max="40"></label></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">My levels</h3>
+    <div class="row">
+      <label class="f">Wicks needed to make a line<input type="number" id="lvT" min="2" max="8"></label>
+      <label class="f">How close wicks must line up (× ATR)<input type="number" id="lvTol" step="0.05" min="0.05"></label>
+    </div>
+    <p class="mute">Levels and trendlines redraw from the latest closed candles every minute.</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Notifications</h3>
+    <label class="c"><input type="checkbox" id="nSig"> New validated signals</label>
+    <label class="c"><input type="checkbox" id="nStrong"> Strong setups only</label>
+    <label class="c"><input type="checkbox" id="nVol"> Big volatility changes</label>
+    <label class="c"><input type="checkbox" id="nConn"> Connection drops and data gaps</label>
+    <label class="c"><input type="checkbox" id="nLvl"> Level alerts (master switch)</label>
+    <div style="padding-left:28px">
+      <label class="c"><input type="checkbox" id="nLvBreak"> M30 body close above a level or trendline</label>
+      <label class="c"><input type="checkbox" id="nLvSq"> Consolidation and breakout</label>
+      <label class="c"><input type="checkbox" id="nLvNear"> Price touching a key level (noisiest)</label>
+      <p class="mute" style="margin:6px 0 2px">Only alert me for these markets:</p>
+      <div id="alertSyms" class="grid"></div>
+    </div>
+    <label class="c"><input type="checkbox" id="cfgUnval"> Also show unvalidated research signals (not graded)</label>
+    <button id="nAllow">Allow notifications on this device</button>
+    <p class="mute">On iPhone, notifications need iOS 16.4+ and the app added to your Home Screen (Share → Add to Home Screen), then opened from that icon. This app alerts while it is open or recently in the background; alerts with the app fully closed need the cloud collector.</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Data</h3>
+    <div class="row"><select id="xSym" aria-label="Market to export"></select><button id="xCsv">Export ticks CSV</button><button id="xClear">Delete stored ticks</button></div>
+    <p class="mute" id="xInfo"></p>
+  </div>
+</section>
+</main>
+
+<nav id="nav">
+  <button data-t="today" class="on">Today</button><button data-t="markets">Markets</button><button data-t="auto">Auto-Lab</button><button data-t="risk">Risk</button><button id="navMore" aria-expanded="false">More ▸</button><button class="adv" data-t="dash">Dashboard</button><button class="adv" data-t="scan">Scanner</button><button class="adv" data-t="strat">Strategies</button><button class="adv" data-t="bt">Backtest</button><button class="adv" data-t="stats">Statistics</button><button class="adv" data-t="research">Research</button><button class="adv" data-t="replay">Replay</button><button class="adv" data-t="set">Settings</button>
+</nav>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>window.addEventListener('error',function(e){var b=document.getElementById('bootErr');if(!b){b=document.createElement('div');b.id='bootErr';b.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9999;background:#7a1010;color:#fff;padding:10px 10px 12px;font:13px system-ui';b.onclick=function(){b.remove();};document.body.appendChild(b);}b.textContent='App error: '+e.message+' ('+(e.filename||'').split('/').pop()+':'+e.lineno+'). Wait 10 min and reopen, or send Claude a screenshot. (Tap to hide)';});</script>
+<script src="core.js?v=14"></script>
+<script src="research.js?v=14"></script>
+<script src="evolve.js?v=14"></script>
+<script src="app.js?v=14"></script>
+</body>
+</html>
