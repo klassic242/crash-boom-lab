@@ -1,0 +1,1194 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FX Lab">
+<meta name="theme-color" content="#0b0f14">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>FX &amp; Gold Lab</title>
+<style>
+:root{--bg:#0b0f14;--card:#111820;--line:#1f2b37;--tx:#e6edf3;--mute:#8b9bab;--up:#2ecc71;--dn:#ff5c5c;--gold:#f5c542;--blue:#5aa9ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:#0b0f14ee;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;flex:1}.dot{width:9px;height:9px;border-radius:50%;background:var(--dn)}.dot.on{background:var(--up)}.dot.wait{background:var(--gold)}
+#status{color:var(--mute);font-size:13px}
+main{padding:12px 12px calc(env(safe-area-inset-bottom) + 80px)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0d131a;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;background:none;border:0;color:var(--mute);padding:12px 0;font-size:13px;font-weight:600}nav button.on{color:var(--gold);box-shadow:inset 0 2px var(--gold)}
+h2{margin:4px 0 10px;font-size:22px}h3{margin:0 0 8px;font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.mute{color:var(--mute)}.up{color:var(--up)}.dn{color:var(--dn)}.big{font-size:19px;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.sb{justify-content:space-between;margin-top:0}
+button{background:#1b2633;color:var(--tx);border:1px solid #2a3a4b;border-radius:10px;padding:10px 14px;font-size:15px}button.pri{background:var(--gold);color:#111;border:0;font-weight:700}button.sm{padding:7px 11px;font-size:13px}
+select,input{background:#0d141b;color:var(--tx);border:1px solid #2a3a4b;border-radius:10px;padding:9px;font-size:16px;width:100%}
+label.f{display:block;flex:1;min-width:130px;font-size:13px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{background:#1b2633;border-radius:20px;padding:3px 9px;font-size:12px}
+.chip.up{background:#12351f;color:var(--up)}.chip.down{background:#3a1616;color:var(--dn)}.chip.follow{background:#2f2a10;color:var(--gold)}
+.chip.g-Strong,.chip.g-Moderate{background:#12351f;color:var(--up)}.chip.g-Weak{background:#2f2a10;color:var(--gold)}.chip.g-Losing,.chip.g-Toofewtrades{background:#3a1616;color:var(--dn)}
+.go{background:#0f2a1a;border:1px solid #1e5a35;color:#9ff0bf;border-radius:10px;padding:8px 10px;margin:8px 0}
+.stop{background:#2a1212;border:1px solid #6a2424;color:#ffc4c4;border-radius:10px;padding:8px 10px;margin:8px 0}.stop ul{margin:4px 0 0 18px;padding:0}
+.warn{color:var(--gold)}.wait{color:var(--gold)}
+.plan{background:#0d141b;border-radius:10px;padding:8px 10px;margin:8px 0}
+.sessrow{display:grid;grid-template-columns:1fr 1fr;gap:6px}.sess{background:#0d141b;border-radius:10px;padding:8px;display:flex;flex-direction:column}.sess.open{background:#10301c}.sess span{font-weight:700;font-size:13px}.sess.open span{color:var(--up)}.sess small{color:var(--mute);font-size:12px}
+#chart{height:58vh;min-height:320px;margin:8px 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 5px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+table.corr td{text-align:center;color:#fff}tr[data-tr]{cursor:pointer}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.kpi{background:#0d141b;border-radius:10px;padding:8px}.kpi .l{font-size:12px;color:var(--mute)}
+.mkopt{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.mkopt input{width:auto}
+#mkList{max-height:45vh;overflow:auto}
+.entry{background:#0d141b;border-radius:10px;padding:8px;margin-bottom:6px}
+details summary{color:var(--blue);margin:8px 0;cursor:pointer}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 70px);background:#1b2633;border:1px solid #2a3a4b;border-radius:12px;padding:10px;opacity:0;pointer-events:none;transition:opacity .3s;z-index:9}#toast.on{opacity:1}
+#err{position:fixed;top:0;left:0;right:0;background:#7a1010;color:#fff;padding:10px;z-index:20;font-size:13px}
+</style></head><body>
+<div id="err" hidden onclick="this.hidden=true"></div>
+<header><span id="dot" class="dot"></span><h1>FX &amp; Gold Lab</h1><span id="status">offline</span></header>
+<main>
+<section class="tab" id="t-today"><h2>Today</h2><div id="tdSess"></div><div id="tdCards"></div>
+  <p class="mute">Prices from Deriv's public feed. Trend = H4 (EMA 50/200). Levels = wick-to-wick, 3+ touches on H1. Nothing here places trades.</p></section>
+<section class="tab" id="t-chart" hidden><h2>Chart</h2>
+  <div class="row" style="margin:0"><label class="f">Market<select id="chMkt"></select></label><label class="f" style="max-width:110px">Timeframe<select id="chTf"><option value="900">M15</option><option value="3600">H1</option><option value="14400">H4</option><option value="86400">D1</option></select></label></div>
+  <div id="chart"></div><div id="chInfo" class="mute"></div></section>
+<section class="tab" id="t-corr" hidden><h2>Correlations</h2><div id="coOut"></div></section>
+<section class="tab" id="t-lab" hidden><h2>Strategy lab</h2>
+  <div class="card"><p class="mute" style="margin-top:0">Tests your level setups (dip, breakout, trendline break) in both directions, only <b>with the H4 trend</b>, with and without a London/New York-only filter. It picks the best version on the older 70% of the data and grades it on the newest 30%, which it never saw. Spread is counted.</p>
+    <div class="row"><label class="f">Market<select id="lbMkt"></select></label></div>
+    <div class="row"><button class="pri" id="lbOne">Test this market</button><button id="lbAll">Test all my markets</button></div></div>
+  <div class="card"><h3>Entries from followed strategies</h3><div id="enOut"></div><button class="sm" id="ntOn">Turn on phone alerts</button><p class="mute">Alerts only work while the app is open on screen.</p></div>
+  <div id="labOut"></div></section>
+<section class="tab" id="t-risk" hidden><h2>Risk &amp; settings</h2>
+  <div class="card"><h3>Lot size</h3><div class="row"><label class="f">Balance ($)<input id="rkBal" type="number" step="any"></label><label class="f">Risk per trade (%)<input id="rkPct" type="number" step="any"></label></div>
+    <div class="row"><label class="f">Market<select id="rkMkt"></select></label><label class="f">Stop (pips)<input id="rkStop" type="number" value="20" step="any"></label></div><div id="rkOut" style="margin-top:10px"></div></div>
+  <div class="card"><h3>Spread per market (pips)</h3><p class="mute">From MT5: Ask − Bid, divided by the pip size. Used in every backtest.</p><div class="row"><label class="f">Market<select id="spMkt"></select></label><label class="f">Spread (pips)<input id="spVal" type="number" step="any"></label></div></div>
+  <div class="card"><h3>My markets</h3><div id="mkList" class="mute">Connecting…</div><div class="row"><button class="pri" id="mkSave">Save markets</button></div></div></section>
+</main>
+<nav><button data-t="today" class="on">Today</button><button data-t="chart">Chart</button><button data-t="corr">Correlate</button><button data-t="lab">Lab</button><button data-t="risk">Risk</button></nav>
+<div id="toast"></div>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>globalThis.self = globalThis.self || globalThis;
+/* Crash & Boom Lab — analytics core.
+   Pure functions, no DOM. Loaded by index.html and by tests (node).
+   Every function works only on data passed in; nothing is fabricated. */
+(function (root) {
+  'use strict';
+
+  // ---------- basic stats ----------
+  const sum = a => a.reduce((s, x) => s + x, 0);
+  const mean = a => (a.length ? sum(a) / a.length : NaN);
+  function median(a) {
+    if (!a.length) return NaN;
+    const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function quantile(a, q) {
+    if (!a.length) return NaN;
+    const s = [...a].sort((x, y) => x - y);
+    const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+    return s[lo] + (s[hi] - s[lo]) * (i - lo);
+  }
+  function stdev(a) {
+    if (a.length < 2) return NaN;
+    const m = mean(a);
+    return Math.sqrt(sum(a.map(x => (x - m) ** 2)) / (a.length - 1));
+  }
+
+  // Wilson score interval for a proportion (95% default).
+  function wilson(k, n, z = 1.96) {
+    if (!n) return { p: NaN, lo: NaN, hi: NaN, n: 0 };
+    const p = k / n, z2 = z * z, d = 1 + z2 / n;
+    const c = (p + z2 / (2 * n)) / d;
+    const h = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / d;
+    return { p, lo: Math.max(0, c - h), hi: Math.min(1, c + h), n, k };
+  }
+
+  // Two-proportion z-test, returns two-sided p-value.
+  function twoPropZ(k1, n1, k2, n2) {
+    if (!n1 || !n2) return { z: NaN, p: NaN };
+    const p = (k1 + k2) / (n1 + n2);
+    const se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2));
+    if (!se) return { z: 0, p: 1 };
+    const z = (k1 / n1 - k2 / n2) / se;
+    return { z, p: 2 * (1 - normCdf(Math.abs(z))) };
+  }
+  function normCdf(x) {
+    // Abramowitz-Stegun 26.2.17
+    const t = 1 / (1 + 0.2316419 * Math.abs(x));
+    const d = 0.3989423 * Math.exp((-x * x) / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return x > 0 ? 1 - p : p;
+  }
+  // Regularized upper incomplete gamma Q(a,x) for chi-square p-values.
+  function gammaln(x) {
+    const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    let y = x, t = x + 5.5; t -= (x + 0.5) * Math.log(t);
+    let s = 1.000000000190015;
+    for (const k of c) s += k / ++y;
+    return -t + Math.log((2.5066282746310005 * s) / x);
+  }
+  function gammaQ(a, x) {
+    if (x <= 0) return 1;
+    if (x < a + 1) { // series for P
+      let ap = a, s = 1 / a, d = s;
+      for (let i = 0; i < 500; i++) { ap++; d *= x / ap; s += d; if (Math.abs(d) < Math.abs(s) * 1e-12) break; }
+      return 1 - s * Math.exp(-x + a * Math.log(x) - gammaln(a));
+    }
+    let b = x + 1 - a, c = 1e300, d = 1 / b, h = d; // continued fraction for Q
+    for (let i = 1; i < 500; i++) {
+      const an = -i * (i - a); b += 2;
+      d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300;
+      c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300;
+      d = 1 / d; const del = d * c; h *= del; if (Math.abs(del - 1) < 1e-12) break;
+    }
+    return Math.exp(-x + a * Math.log(x) - gammaln(a)) * h;
+  }
+  const chiSqP = (chi, df) => (df > 0 ? gammaQ(df / 2, chi / 2) : NaN);
+
+  // ---------- spikes ----------
+  // kind: 'crash' (spikes are down jumps) or 'boom' (up jumps).
+  // A spike is a tick move in the spike direction larger than `mult` x the
+  // median absolute tick move. Returns indices into prices of the spike tick.
+  function kindOf(symbol, name) {
+    const s = (symbol + ' ' + (name || '')).toLowerCase();
+    return s.includes('crash') ? 'crash' : s.includes('boom') ? 'boom' : null;
+  }
+  function detectSpikes(prices, kind, mult = 12) {
+    const n = prices.length;
+    if (n < 50) return { idx: [], threshold: NaN };
+    const diffs = new Array(n - 1);
+    for (let i = 1; i < n; i++) diffs[i - 1] = prices[i] - prices[i - 1];
+    const m = median(diffs.map(Math.abs)) || 1e-9;
+    const thr = m * mult, idx = [];
+    for (let i = 1; i < n; i++) {
+      const d = prices[i] - prices[i - 1];
+      if (kind === 'crash' ? d < -thr : d > thr) idx.push(i);
+    }
+    return { idx, threshold: thr, medianMove: m };
+  }
+
+  // Full spike study over a tick series.
+  function spikeStudy(prices, times, kind, opt = {}) {
+    const mult = opt.mult ?? 12, horizon = opt.horizon ?? 20;
+    const ages = opt.ages ?? [10, 20, 50, 100, 200, 300, 500];
+    const { idx, threshold, medianMove } = detectSpikes(prices, kind, mult);
+    const n = prices.length, out = { n, kind, threshold, medianMove, spikes: idx.length };
+    if (idx.length < 3) return Object.assign(out, { insufficient: true });
+
+    const intervals = [];
+    for (let i = 1; i < idx.length; i++) intervals.push(idx[i] - idx[i - 1]);
+    const mags = idx.map(i => Math.abs(prices[i] - prices[i - 1]));
+    Object.assign(out, {
+      intervals: { count: intervals.length, mean: mean(intervals), median: median(intervals), min: Math.min(...intervals), max: Math.max(...intervals), p10: quantile(intervals, 0.1), p90: quantile(intervals, 0.9), sd: stdev(intervals) },
+      magnitude: { mean: mean(mags), median: median(mags), p90: quantile(mags, 0.9), max: Math.max(...mags), min: Math.min(...mags) },
+      perTickRate: idx.length / (n - 1)
+    });
+
+    // age[i] = ticks since last spike at tick i (only defined after first spike)
+    const age = new Int32Array(n).fill(-1);
+    let last = -1, j = 0;
+    for (let i = 0; i < n; i++) {
+      if (j < idx.length && idx[j] === i) { last = i; j++; age[i] = 0; continue; }
+      if (last >= 0) age[i] = i - last;
+    }
+    const isSpike = new Uint8Array(n); idx.forEach(i => (isSpike[i] = 1));
+    // prefix count of spikes for O(1) "spike within (i, i+h]"
+    const pre = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + isSpike[i];
+    const spikeWithin = (i, h) => pre[Math.min(n, i + h + 1)] - pre[i + 1] > 0;
+
+    // Unconditional: from every eligible tick, spike within next `horizon` ticks?
+    let uk = 0, un = 0;
+    for (let i = idx[0]; i + horizon < n; i++) { un++; if (spikeWithin(i, horizon)) uk++; }
+    out.unconditional = wilson(uk, un);
+    // Theoretical under memoryless (geometric) model with fitted rate
+    const p = 1 / out.intervals.mean;
+    out.memorylessExpect = 1 - (1 - p) ** horizon;
+
+    // Conditional: at ticks where age is exactly k (first time reaching k since last spike)
+    out.conditional = ages.map(k => {
+      let ck = 0, cn = 0;
+      for (let i = 0; i + horizon < n; i++) if (age[i] === k) { cn++; if (spikeWithin(i, horizon)) ck++; }
+      const w = wilson(ck, cn), t = twoPropZ(ck, cn, uk, un);
+      return Object.assign(w, { age: k, pValue: t.p, lift: w.p / out.unconditional.p });
+    });
+
+    // Hazard curve: per-tick spike probability by age bucket
+    const buckets = opt.buckets ?? [1, 5, 10, 20, 50, 100, 200, 400, 800, 1600, 1e9];
+    out.hazard = [];
+    for (let b = 0; b < buckets.length - 1; b++) {
+      let atRisk = 0, hits = 0;
+      for (let i = 1; i < n; i++) {
+        const a = age[i - 1];
+        if (a >= buckets[b] - 1 && a < buckets[b + 1] - 1) { atRisk++; if (isSpike[i]) hits++; }
+      }
+      if (atRisk) out.hazard.push(Object.assign(wilson(hits, atRisk), { from: buckets[b], to: buckets[b + 1] }));
+    }
+
+    // Goodness of fit: intervals vs geometric(p) — chi-square on quantile bins
+    const bins = Math.max(4, Math.min(10, Math.floor(intervals.length / 10)));
+    if (intervals.length >= 40) {
+      const edges = [0];
+      for (let b = 1; b < bins; b++) edges.push(Math.ceil(Math.log(1 - b / bins) / Math.log(1 - p)));
+      edges.push(Infinity);
+      const cdf = x => (x === Infinity ? 1 : 1 - (1 - p) ** x);
+      let chi = 0, used = 0;
+      for (let b = 0; b < bins; b++) {
+        const obs = intervals.filter(v => v > edges[b] && v <= edges[b + 1]).length;
+        const exp = (cdf(edges[b + 1]) - cdf(edges[b])) * intervals.length;
+        if (exp > 0) { chi += (obs - exp) ** 2 / exp; used++; }
+      }
+      out.geometricFit = { chi, df: used - 2, p: chiSqP(chi, used - 2) };
+    }
+
+    // Behaviour around spikes (average path, in units of median move)
+    const W = 20, before = new Array(W).fill(0), after = new Array(W).fill(0); let cnt = 0;
+    for (const s of idx) {
+      if (s - W - 1 < 0 || s + W >= n) continue;
+      cnt++;
+      for (let k = 1; k <= W; k++) {
+        before[W - k] += (prices[s - 1 - k] - prices[s - 1]);
+        after[k - 1] += (prices[s + k] - prices[s]);
+      }
+    }
+    if (cnt) out.around = { count: cnt, before: before.map(x => x / cnt), after: after.map(x => x / cnt) };
+    out.spikeIdx = idx;
+    if (times) out.spikeTimes = idx.map(i => times[i]);
+    return out;
+  }
+
+  // ---------- candles & indicators ----------
+  function candles(prices, times, sec) {
+    const out = [];
+    let cur = null;
+    for (let i = 0; i < prices.length; i++) {
+      const t = Math.floor(times[i] / sec) * sec, p = prices[i];
+      if (!cur || cur.time !== t) { if (cur) out.push(cur); cur = { time: t, open: p, high: p, low: p, close: p, ticks: 1 }; }
+      else { cur.high = Math.max(cur.high, p); cur.low = Math.min(cur.low, p); cur.close = p; cur.ticks++; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function sma(a, n) { const o = new Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
+  function ema(a, n) { const o = new Array(a.length).fill(NaN), k = 2 / (n + 1); let e; for (let i = 0; i < a.length; i++) { e = i === 0 ? a[0] : a[i] * k + e * (1 - k); if (i >= n - 1) o[i] = e; } return o; }
+  function rsi(a, n = 14) {
+    const o = new Array(a.length).fill(NaN); let g = 0, l = 0;
+    for (let i = 1; i < a.length; i++) {
+      const d = a[i] - a[i - 1], up = Math.max(d, 0), dn = Math.max(-d, 0);
+      if (i <= n) { g += up; l += dn; if (i === n) { g /= n; l /= n; o[i] = l ? 100 - 100 / (1 + g / l) : 100; } }
+      else { g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n; o[i] = l ? 100 - 100 / (1 + g / l) : 100; }
+    }
+    return o;
+  }
+  function atr(c, n = 14) {
+    const o = new Array(c.length).fill(NaN); let a;
+    for (let i = 1; i < c.length; i++) {
+      const tr = Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close));
+      if (i < n) a = (a || 0) + tr / n; else a = i === n ? (a + tr / n) : (a * (n - 1) + tr) / n;
+      if (i >= n) o[i] = a;
+    }
+    return o;
+  }
+  function bollinger(a, n = 20, k = 2) {
+    const m = sma(a, n), up = [], lo = [];
+    for (let i = 0; i < a.length; i++) {
+      if (i < n - 1) { up.push(NaN); lo.push(NaN); continue; }
+      const s = stdev(a.slice(i - n + 1, i + 1)); up.push(m[i] + k * s); lo.push(m[i] - k * s);
+    }
+    return { mid: m, up, lo };
+  }
+  function macd(a, f = 12, s = 26, sig = 9) {
+    const ef = ema(a, f), es = ema(a, s), line = a.map((_, i) => ef[i] - es[i]);
+    const start = line.findIndex(x => !isNaN(x));
+    const sg = new Array(a.length).fill(NaN);
+    if (start >= 0) { const e = ema(line.slice(start), sig); e.forEach((v, i) => (sg[start + i] = v)); }
+    return { line, signal: sg, hist: line.map((v, i) => v - sg[i]) };
+  }
+
+  // Market condition from candles (excludes spike candles' effect via median-based measures).
+  function condition(c) {
+    if (c.length < 60) return { label: 'Not enough data' };
+    const cl = c.map(x => x.close), e20 = ema(cl, 20), e50 = ema(cl, 50), at = atr(c, 14), r = rsi(cl, 14);
+    const i = c.length - 1;
+    const atrNow = at[i], atrMed = median(at.slice(-100).filter(x => !isNaN(x)));
+    const slope = (e20[i] - e20[i - 10]) / (atrNow || 1);
+    const highs = c.slice(-30).map(x => x.high), lows = c.slice(-30).map(x => x.low);
+    const range = (Math.max(...highs) - Math.min(...lows)) / (atrNow || 1);
+    let label = 'No clear setup';
+    if (atrNow > atrMed * 1.5) label = 'High volatility';
+    else if (atrNow < atrMed * 0.6) label = 'Low volatility';
+    else if (Math.abs(slope) > 1.5 && Math.sign(e20[i] - e50[i]) === Math.sign(slope)) label = 'Trending';
+    else if (range < 6) label = 'Consolidating';
+    if ((r[i] > 75 && slope < 0.3) || (r[i] < 25 && slope > -0.3)) label = 'Potential reversal';
+    return { label, trend: slope > 0.5 ? 'Up' : slope < -0.5 ? 'Down' : 'Flat', rsi: r[i], atr: atrNow, atrRatio: atrNow / atrMed, slope };
+  }
+
+  // ---------- strategies (tick level, no look-ahead) ----------
+  // Each strategy exposes signal(ctx,i) using only prices[0..i]; entry fills at
+  // prices[i+1] (the next tick), so the signal tick's info is all that is used.
+  // dir: +1 BUY, -1 SELL.  tp/sl in price points from entry. hold in ticks.
+  const STRATS = {
+    drift: {
+      name: 'Drift scalp',
+      about: 'Trades the slow drift between spikes (Crash drifts up → BUY, Boom drifts down → SELL). Enters after `wait` quiet ticks since the last spike, aims for a small target. The spike is the risk.',
+      params: { wait: 5, tp: 1, sl: 3, hold: 60 },
+      prep(ctx) { },
+      signal(ctx, i, p) { return ctx.age[i] >= p.wait ? (ctx.kind === 'crash' ? 1 : -1) : 0; }
+    },
+    due: {
+      name: 'Spike "due" counter',
+      about: 'The popular idea: after `wait` ticks without a spike, enter in the spike direction expecting one soon. Included so the data can confirm or reject it.',
+      params: { wait: 200, tp: 8, sl: 3, hold: 30 },
+      prep() { },
+      signal(ctx, i, p) { return ctx.age[i] === p.wait ? (ctx.kind === 'crash' ? -1 : 1) : 0; }
+    },
+    postspike: {
+      name: 'Post-spike rebound',
+      about: 'Right after a spike, trade the drift resuming (Crash BUY / Boom SELL).',
+      params: { wait: 1, tp: 2, sl: 6, hold: 120 },
+      prep() { },
+      signal(ctx, i, p) { return ctx.age[i] === p.wait ? (ctx.kind === 'crash' ? 1 : -1) : 0; }
+    },
+    emaRsi: {
+      name: 'EMA trend + RSI pullback',
+      about: 'On rolling tick EMAs: with the drift (EMA fast above slow for Crash, below for Boom) and tick-RSI pulled back past a level, enter with the drift.',
+      params: { fast: 50, slow: 200, rsiN: 30, rsiLvl: 40, tp: 2, sl: 4, hold: 120 },
+      prep(ctx, p) { ctx.ef = ema(ctx.prices, p.fast); ctx.es = ema(ctx.prices, p.slow); ctx.r = rsi(ctx.prices, p.rsiN); },
+      signal(ctx, i, p) {
+        if (isNaN(ctx.es[i]) || isNaN(ctx.r[i])) return 0;
+        if (ctx.kind === 'crash' && ctx.ef[i] > ctx.es[i] && ctx.r[i] < p.rsiLvl) return 1;
+        if (ctx.kind === 'boom' && ctx.ef[i] < ctx.es[i] && ctx.r[i] > 100 - p.rsiLvl) return -1;
+        return 0;
+      }
+    }
+  };
+
+  function makeCtx(prices, kind, mult) {
+    const { idx } = detectSpikes(prices, kind, mult);
+    const n = prices.length, age = new Int32Array(n).fill(-1);
+    let last = -1, j = 0;
+    for (let i = 0; i < n; i++) {
+      if (j < idx.length && idx[j] === i) { last = i; j++; age[i] = 0; } else if (last >= 0) age[i] = i - last;
+    }
+    return { prices, kind, age, spikes: idx };
+  }
+
+  // Backtest on ticks [from, to). cost = spread/slippage in points per trade.
+  function backtest(prices, times, kind, key, params, opt = {}) {
+    const S = STRATS[key], p = Object.assign({}, S.params, params);
+    const from = opt.from ?? 0, to = opt.to ?? prices.length, cost = opt.cost ?? 0;
+    const ctx = opt.ctx || makeCtx(prices, kind, opt.mult ?? 12);
+    S.prep(ctx, p);
+    const trades = [];
+    let i = from;
+    while (i < to - 2) {
+      const d = S.signal(ctx, i, p);
+      if (!d) { i++; continue; }
+      const e = i + 1, entry = prices[e];
+      let exitI = -1, outcome = 'expired', pnl = 0;
+      for (let k = e + 1; k < Math.min(to, e + 1 + p.hold); k++) {
+        const move = (prices[k] - entry) * d;
+        // Order matters only if both are hit on the same tick — impossible in one price; check SL first (conservative).
+        if (move <= -p.sl) { exitI = k; outcome = 'stop'; pnl = move; break; }
+        if (move >= p.tp) { exitI = k; outcome = 'target'; pnl = move; break; }
+      }
+      if (exitI < 0) { exitI = Math.min(to - 1, e + p.hold); pnl = (prices[exitI] - entry) * d; }
+      pnl -= cost;
+      trades.push({ dir: d, entryI: e, exitI, entry, exit: prices[exitI], t0: times ? times[e] : e, t1: times ? times[exitI] : exitI, outcome, pnl });
+      i = exitI + 1; // one position at a time
+    }
+    return Object.assign({ trades, params: p, key }, metrics(trades));
+  }
+
+  function metrics(trades) {
+    const n = trades.length;
+    if (!n) return { n: 0 };
+    const wins = trades.filter(t => t.pnl > 0), losses = trades.filter(t => t.pnl <= 0);
+    const gw = sum(wins.map(t => t.pnl)), gl = -sum(losses.map(t => t.pnl));
+    let eq = 0, peak = 0, dd = 0, cw = 0, cl = 0, mcw = 0, mcl = 0; const curve = [];
+    for (const t of trades) {
+      eq += t.pnl; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); curve.push(eq);
+      if (t.pnl > 0) { cw++; cl = 0; } else { cl++; cw = 0; }
+      mcw = Math.max(mcw, cw); mcl = Math.max(mcl, cl);
+    }
+    const pn = trades.map(t => t.pnl), sd = stdev(pn), ev = mean(pn);
+    return {
+      n, wins: wins.length, losses: losses.length, winRate: wilson(wins.length, n),
+      pf: gl ? gw / gl : Infinity, net: eq, ev, evCI: [ev - 1.96 * sd / Math.sqrt(n), ev + 1.96 * sd / Math.sqrt(n)],
+      avgWin: wins.length ? gw / wins.length : 0, avgLoss: losses.length ? -gl / losses.length : 0,
+      maxDD: dd, maxConsecWins: mcw, maxConsecLosses: mcl, sharpePerTrade: sd ? ev / sd : NaN,
+      targets: trades.filter(t => t.outcome === 'target').length, stops: trades.filter(t => t.outcome === 'stop').length,
+      expired: trades.filter(t => t.outcome === 'expired').length, curve
+    };
+  }
+
+  // Break-even win rate for given average win/loss sizes.
+  const breakEven = (tp, sl) => sl / (tp + sl);
+
+  // Chronological walk-forward: grid search on train window, evaluate on next test window.
+  function walkForward(prices, times, kind, key, grid, opt = {}) {
+    const folds = opt.folds ?? 3, trainFrac = opt.trainFrac ?? 0.6, minTrades = opt.minTrades ?? 30;
+    const n = prices.length, ctx = makeCtx(prices, kind, opt.mult ?? 12);
+    const combos = cartesian(grid);
+    const seg = Math.floor(n / (folds + 1)), rows = [], oosTrades = [];
+    // anchored: train [0, k*seg), test [k*seg, (k+1)*seg)
+    for (let f = 1; f <= folds; f++) {
+      const trEnd = f * seg, teEnd = Math.min(n, (f + 1) * seg);
+      let best = null;
+      for (const c of combos) {
+        const r = backtest(prices, times, kind, key, c, { from: 0, to: trEnd, cost: opt.cost, ctx });
+        if (r.n < minTrades) continue;
+        const score = opt.objective === 'winrate' ? r.winRate.lo : r.ev;
+        if (!best || score > best.score) best = { c, score, train: r };
+      }
+      if (!best) { rows.push({ fold: f, insufficient: true }); continue; }
+      const test = backtest(prices, times, kind, key, best.c, { from: trEnd, to: teEnd, cost: opt.cost, ctx });
+      oosTrades.push(...test.trades);
+      rows.push({ fold: f, params: best.c, train: strip(best.train), test: strip(test), trainFrom: times ? times[0] : 0, trainTo: times ? times[trEnd - 1] : trEnd, testTo: times ? times[teEnd - 1] : teEnd });
+    }
+    const oos = metrics(oosTrades);
+    const lastParams = [...rows].reverse().find(r => r.params)?.params || null;
+    // Sensitivity: neighbours of the latest chosen params on the latest test window
+    let sensitivity = [];
+    if (lastParams) {
+      const f = rows.length, trEnd = f * seg, teEnd = Math.min(n, (f + 1) * seg);
+      sensitivity = combos.map(c => { const r = backtest(prices, times, kind, key, c, { from: trEnd, to: teEnd, cost: opt.cost, ctx }); return { params: c, n: r.n, ev: r.ev, winRate: r.n ? r.winRate.p : NaN }; })
+        .filter(r => r.n > 0).sort((a, b) => b.ev - a.ev);
+    }
+    const posShare = sensitivity.length ? sensitivity.filter(r => r.ev > 0).length / sensitivity.length : 0;
+    return { rows, combos: combos.length, oos: strip(oos), grade: grade(oos), lastParams, sensitivity: sensitivity.slice(0, 12), positiveShare: posShare };
+  }
+  const strip = r => { const { trades, curve, ...rest } = r; return rest; };
+  function cartesian(g) {
+    let out = [{}];
+    for (const k of Object.keys(g)) out = out.flatMap(o => g[k].map(v => Object.assign({}, o, { [k]: v })));
+    return out;
+  }
+
+  // Signal grade from out-of-sample evidence only.
+  function grade(oos) {
+    if (!oos || !oos.n) return 'No trade';
+    if (oos.n < 30) return 'Invalid';
+    // Only a positive expected value whose 95% interval stays above zero counts.
+    if (oos.evCI[0] > 0 && oos.pf > 1.3 && oos.n >= 100) return 'Strong';
+    if (oos.evCI[0] > 0) return 'Moderate';
+    if (oos.ev > 0) return 'Weak'; // positive but could be luck: not armed for live signals
+    return 'Invalid';
+  }
+
+  // ---------- wick-to-wick levels & counter-trendlines ----------
+  // Swing wicks: a candle whose high (low) is the highest (lowest) of k candles each side.
+  function swingIdx(c, k = 2, from = 0, to = c.length) {
+    const hi = [], lo = [];
+    for (let i = Math.max(from, k); i < to - k; i++) {
+      let h = true, l = true;
+      for (let j = 1; j <= k; j++) {
+        if (c[i].high < c[i - j].high || c[i].high < c[i + j].high) h = false;
+        if (c[i].low > c[i - j].low || c[i].low > c[i + j].low) l = false;
+      }
+      if (h) hi.push(i); if (l) lo.push(i);
+    }
+    return { hi, lo };
+  }
+  function typicalAtr(c, to = c.length) { const a = atr(c.slice(Math.max(0, to - 300), to), 14).filter(isFinite); return median(a) || 1e-9; }
+
+  // Horizontal levels: wick highs/lows that line up at the same price (within tol).
+  // Uses candles [from, to) only, so it can be rebuilt as time moves forward.
+  function horizontalLevels(c, opt = {}) {
+    const to = opt.to ?? c.length, from = opt.from ?? 0, k = opt.k ?? 2, minT = opt.minTouches ?? 3;
+    const a = opt.atr ?? typicalAtr(c, to), tol = (opt.tol ?? 0.25) * a;
+    const { hi, lo } = swingIdx(c, k, from, to);
+    const pts = hi.map(i => ({ p: c[i].high, i })).concat(lo.map(i => ({ p: c[i].low, i }))).sort((x, y) => x.p - y.p);
+    const cl = [];
+    for (const p of pts) {
+      const L = cl[cl.length - 1];
+      if (L && p.p - L.ref <= tol) { L.m.push(p); L.ref = mean(L.m.map(x => x.p)); } else cl.push({ ref: p.p, m: [p] });
+    }
+    const last = c[to - 1].close;
+    return cl.filter(x => x.m.length >= minT).map(x => {
+      const idx = x.m.map(m => m.i);
+      return { price: x.ref, touches: x.m.length, side: x.ref > last ? 'R' : 'S', firstT: c[Math.min(...idx)].time, lastT: c[Math.max(...idx)].time, lastIdx: Math.max(...idx), tol };
+    });
+  }
+
+  // Trendlines through 2+ swing wicks with at least minTouches wicks on the line and
+  // no candle CLOSE beyond it since its first point. Descending resistance /
+  // ascending support are the "counter-trend" lines on Crash / Boom.
+  function trendLines(c, opt = {}) {
+    const to = opt.to ?? c.length, look = opt.lookback ?? 150, from = Math.max(0, to - look), k = opt.k ?? 2, minT = opt.minTouches ?? 3;
+    const a = opt.atr ?? typicalAtr(c, to), tol = (opt.tol ?? 0.2) * a, out = [];
+    const sw = swingIdx(c, k, from, to);
+    for (const type of ['R', 'S']) {
+      const pts = type === 'R' ? sw.hi : sw.lo, val = i => (type === 'R' ? c[i].high : c[i].low), cand = [];
+      for (let p = 0; p < pts.length; p++) for (let q = p + 1; q < pts.length; q++) {
+        const i = pts[p], j = pts[q]; if (j - i < 3) continue;
+        const m = (val(j) - val(i)) / (j - i), f = t => val(i) + m * (t - i);
+        if (Math.abs(m) < 0.02 * a) continue; // flat lines are horizontal levels
+        let touches = 0, lastTouch = i;
+        for (const r of pts) if (r >= i && Math.abs(val(r) - f(r)) <= tol) { touches++; lastTouch = r; }
+        if (touches < minT) continue;
+        let ok = true;
+        for (let t = i; t < to; t++) if (type === 'R' ? c[t].close > f(t) + tol : c[t].close < f(t) - tol) { ok = false; break; }
+        if (ok) cand.push({ type, i, m, p0: val(i), touches, lastTouch, tol, slope: m > 0 ? 'ascending' : 'descending' });
+      }
+      cand.sort((x, y) => y.touches - x.touches || y.lastTouch - x.lastTouch);
+      const kept = [];
+      for (const L of cand) {
+        const v = L.p0 + L.m * (to - 1 - L.i);
+        if (kept.some(K => Math.abs(K.p0 + K.m * (to - 1 - K.i) - v) <= 2 * tol)) continue;
+        kept.push(L); if (kept.length >= (opt.max ?? 3)) break;
+      }
+      out.push(...kept);
+    }
+    return out.map(L => Object.assign(L, { at: t => L.p0 + L.m * (t - L.i), t0: c[L.i].time }));
+  }
+
+  // Does price respect the lines more than lines that mean nothing?
+  // Walks forward through the test half, rebuilding lines from past candles only.
+  // An "approach" = a candle's wick enters the line's band after the previous
+  // candle stayed outside it. Held = price moves `R` x ATR away on the original
+  // side before any candle CLOSES through the line (within N candles). Broke =
+  // the close-through came first. Placebo = the same lines shifted up/down by
+  // 1.5–4 ATR (same slope, same market, same moment).
+  function respectTest(c, opt = {}) {
+    const type = opt.type || 'h', N = opt.horizon ?? 12, R = opt.reward ?? 1, step = opt.rebuild ?? (type === 'h' ? 10 : 5);
+    const start = Math.max(60, Math.floor(c.length * (opt.trainFrac ?? 0.5)));
+    let seed = opt.seed ?? 7; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const res = { real: { held: 0, broke: 0 }, placebo: { held: 0, broke: 0 }, lines: 0 };
+    let lines = [], placebo = [], a = 1;
+    for (let j = start; j < c.length - 1; j++) {
+      if ((j - start) % step === 0) {
+        a = typicalAtr(c, j);
+        const base = type === 'h'
+          ? horizontalLevels(c, { to: j, atr: a, tol: opt.tol, minTouches: opt.minTouches }).map(L => ({ f: () => L.price, tol: L.tol }))
+          : trendLines(c, { to: j, atr: a, tol: opt.tol, minTouches: opt.minTouches }).map(L => ({ f: L.at, tol: L.tol }));
+        lines = base; res.lines += base.length;
+        placebo = base.flatMap(L => [0, 1].map(() => { const off = (rnd() < 0.5 ? -1 : 1) * (1.5 + 2.5 * rnd()) * a; return { f: t => L.f(t) + off, tol: L.tol }; }));
+      }
+      const seen = { real: new Set(), placebo: new Set() };
+      for (const [grp, set] of [['real', lines], ['placebo', placebo]]) for (const L of set) {
+        const f0 = L.f(j - 1), f1 = L.f(j), tol = L.tol;
+        const prevOutside = c[j - 1].low > f0 + tol || c[j - 1].high < f0 - tol;
+        const enters = c[j].low <= f1 + tol && c[j].high >= f1 - tol;
+        if (!prevOutside || !enters) continue;
+        const key = Math.round(f1 / Math.max(tol, 1e-9)); if (seen[grp].has(key)) continue; seen[grp].add(key);
+        const s = c[j - 1].close > f0 ? 1 : -1; let out = null;
+        for (let t = j; t < Math.min(c.length, j + N); t++) {
+          const f = L.f(t);
+          if (s > 0 ? c[t].close < f - tol : c[t].close > f + tol) { out = 'broke'; break; }
+          if (s > 0 ? c[t].high >= f + R * a : c[t].low <= f - R * a) { out = 'held'; break; }
+        }
+        if (out) res[grp][out]++;
+      }
+    }
+    for (const g of ['real', 'placebo']) { const x = res[g]; x.n = x.held + x.broke; Object.assign(x, wilson(x.held, x.n)); }
+    const z = twoPropZ(res.real.held, res.real.n, res.placebo.held, res.placebo.n);
+    res.pValue = z.p; res.edge = res.real.p - res.placebo.p; res.testCandles = c.length - start;
+    res.verdict = res.real.n < 30 ? 'Not enough touches to judge' : (z.p < 0.05 && res.edge > 0) ? 'Lines hold more than chance' : (z.p < 0.05 && res.edge < 0) ? 'Lines hold LESS than chance' : 'No difference from chance';
+    return res;
+  }
+
+  // ---------- consolidation ("squeeze") and breakout runs ----------
+  // Squeeze at candle i: the last `len` candles fit in a box no taller than
+  // `box` x the long-run ATR, and short ATR has contracted below `contract` x long ATR.
+  function squeezeAt(c, i, opt = {}) {
+    const len = opt.len ?? 20, box = opt.box ?? 4, contract = opt.contract ?? 0.75;
+    if (i < Math.max(len, 120)) return null;
+    let hi = -Infinity, lo = Infinity;
+    for (let t = i - len + 1; t <= i; t++) { hi = Math.max(hi, c[t].high); lo = Math.min(lo, c[t].low); }
+    const aLong = typicalAtr(c, i + 1), aShort = median(atr(c.slice(i - len - 14, i + 1), 14).filter(isFinite));
+    const ok = (hi - lo) <= box * aLong && aShort <= contract * aLong;
+    return { ok, hi, lo, height: (hi - lo) / aLong, contraction: aShort / aLong, atr: aLong };
+  }
+  // For every breakout (candle BODY closes above the prior `len`-candle high),
+  // measure what happened next: did price run `target` ATR up before falling
+  // `risk` ATR below the entry close? Splits squeeze breakouts from ordinary ones.
+  function breakoutStudy(c, opt = {}) {
+    const len = opt.len ?? 20, N = opt.horizon ?? 30, target = opt.target ?? 3, risk = opt.risk ?? 1, dir = opt.dir ?? 1;
+    const groups = { squeeze: [], plain: [] };
+    for (let i = Math.max(len, 121); i < c.length - 1; i++) {
+      let hi = -Infinity, lo = Infinity;
+      for (let t = i - len; t < i; t++) { hi = Math.max(hi, c[t].high); lo = Math.min(lo, c[t].low); }
+      const brk = dir > 0 ? c[i].close > hi && c[i].open <= hi : c[i].close < lo && c[i].open >= lo;
+      if (!brk) continue;
+      const sq = squeezeAt(c, i - 1, opt), a = sq ? sq.atr : typicalAtr(c, i), e = c[i].close;
+      let out = 'neither', run = 0, worst = 0;
+      for (let t = i + 1; t < Math.min(c.length, i + 1 + N); t++) {
+        const up = dir > 0 ? (c[t].high - e) / a : (e - c[t].low) / a, dn = dir > 0 ? (e - c[t].low) / a : (c[t].high - e) / a;
+        worst = Math.max(worst, dn);
+        if (dn >= risk) { out = 'failed'; break; } // checked first: conservative
+        run = Math.max(run, up);
+        if (up >= target) { out = 'ran'; break; }
+      }
+      (sq && sq.ok ? groups.squeeze : groups.plain).push({ i, time: c[i].time, out, run, worst });
+    }
+    const sum = g => { const d = g.filter(x => x.out !== 'neither'); const k = d.filter(x => x.out === 'ran').length; return Object.assign(wilson(k, d.length), { breakouts: g.length, medianRun: median(g.map(x => x.run)) }); };
+    const s = sum(groups.squeeze), p = sum(groups.plain), z = twoPropZ(s.k || 0, s.n, p.k || 0, p.n);
+    const be = risk / (target + risk);
+    return { squeeze: s, plain: p, pValue: z.p, breakEven: be, recent: groups.squeeze.slice(-5),
+      verdict: s.n < 20 ? 'Not enough squeeze breakouts yet' : z.p < 0.05 && s.p > p.p ? 'Squeeze breakouts run more often than ordinary breakouts' : 'Squeezes give no extra edge over ordinary breakouts' };
+  }
+
+  // ---------- level strategies on candles, with risk-based sizing in dollars ----------
+  // Walks forward candle by candle. Levels/trendlines are rebuilt every `rebuild` candles
+  // from candles that have already closed. A signal on candle j fills at candle j+1's open.
+  // Stop is checked before target inside a candle (conservative). If a candle drops more
+  // than 1 ATR through the stop (a spike), the fill is the candle's extreme, not the stop.
+  // opt: setups ['dip','breakout','trendline'], dir (+1 Crash buys / -1 Boom sells),
+  //      balance, riskPct, pv ($ per point per lot), minLot, lotStep, maxHold, minGrade
+  function levelStrategyScan(c, opt = {}) {
+    const d = opt.dir ?? 1, setups = opt.setups ?? ['dip', 'breakout', 'trendline'], step = opt.rebuild ?? 5;
+    const pv = opt.pv ?? 1, minLot = opt.minLot ?? 0.2, lotStep = opt.lotStep ?? 0.01, maxHold = opt.maxHold ?? 48;
+    const order = ['C', 'B', 'B+', 'A', 'A+'], minG = order.indexOf(opt.minGrade ?? 'C');
+    const start = Math.max(150, opt.from ?? 150), end = Math.min(c.length - 1, opt.to ?? c.length - 1);
+    let bal = opt.balance ?? 1000, peak = bal, maxDD = 0, levels = [], lines = [], a = 1, pos = null, skipped = 0;
+    const trades = [], curve = [], ema50 = ema(c.map(x => x.close), 50);
+    const grade = (L, extra) => {
+      let n = extra || 0;
+      if (L.touches >= 5) n++; if (L.touches >= 8) n++;
+      if (ema50[jNow] && ema50[jNow - 5] && (ema50[jNow] - ema50[jNow - 5]) * d > 0) n++;
+      if (lines.some(T => Math.abs(T.at(jNow) - L.price) <= 2 * L.tol)) n++;
+      return n >= 4 ? 'A+' : n === 3 ? 'A' : n === 2 ? 'B+' : n === 1 ? 'B' : 'C';
+    };
+    let jNow = start;
+    const nextBeyond = (p) => levels.filter(L => (L.price - p) * d >= a).sort((x, y) => (x.price - y.price) * d)[0];
+    for (let j = start; j < end; j++) {
+      jNow = j;
+      if (j === start || j % step === 0) { const mc = opt.cache && opt.cache[j]; if (mc) ({ a, levels, lines } = mc); else { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); lines = trendLines(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); if (opt.cache) opt.cache[j] = { a, levels, lines }; } }
+      // manage open position on candle j
+      if (pos && j > pos.i) {
+        const k = c[j], lowSide = d > 0 ? k.low : k.high, highSide = d > 0 ? k.high : k.low;
+        let exit = null, why = '';
+        if ((lowSide - pos.stop) * d <= 0) { const gap = (pos.stop - lowSide) * d; exit = gap > a ? lowSide : pos.stop; why = gap > a ? 'spike through stop' : 'stop'; }
+        else if ((highSide - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
+        else if (j - pos.i >= maxHold) { exit = k.close; why = 'time'; }
+        if (exit != null) {
+          const pts = (exit - pos.entry) * d - (opt.cost || 0), usd = pts * pos.lot * pv; bal += usd;
+          trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / Math.max(1e-9, Math.abs(pos.entry - pos.stop)), balAfter: bal, t1: k.time }));
+          pos = null; peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
+          if (bal <= 0) { bal = 0; curve.push({ time: k.time, value: bal }); break; }
+        }
+      }
+      curve.push({ time: c[j].time, value: bal });
+      if (pos || j + 1 >= (opt.live ? c.length : end)) continue; // live mode: a signal on the last closed candle enters on the forming one
+      // look for a new setup on the candle that just closed (j)
+      const k = c[j], p = c[j - 1]; let sig = null;
+      if (setups.includes('dip')) for (const L of levels) {
+        const touched = d > 0 ? k.low <= L.price + L.tol : k.high >= L.price - L.tol;
+        const heldClose = (k.close - L.price) * d > 0 && (p.close - L.price) * d > 0;
+        if (touched && heldClose) { const tp = nextBeyond(L.price); sig = { type: 'Dip at level', L, stop: L.price - d * (L.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade(L, 0) }; break; }
+      }
+      if (!sig && setups.includes('breakout')) for (const L of levels) {
+        if ((p.close - L.price) * d <= 0 && (k.close - L.price) * d > 0 && (k.close - k.open) * d > 0) { const tp = nextBeyond(L.price); sig = { type: 'Breakout close', L, stop: L.price - d * (L.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade(L, 0) }; break; }
+      }
+      if (!sig && setups.includes('trendline')) for (const T of lines) {
+        if (T.type !== (d > 0 ? 'R' : 'S')) continue;
+        const v0 = T.at(j - 1), v1 = T.at(j);
+        if ((p.close - v0) * d <= 0 && (k.close - v1) * d > T.tol) { const tp = nextBeyond(v1); sig = { type: 'Trendline break', L: { price: v1, tol: T.tol, touches: T.touches }, stop: v1 - d * (T.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade({ price: v1, tol: T.tol, touches: T.touches }, 1) }; break; }
+      }
+      if (!sig) continue;
+      if (opt.skipFn && opt.skipFn(j)) continue;
+      const entry = c[j + 1].open;
+      if (opt.slPts > 0) sig.stop = entry - d * opt.slPts;
+      if (opt.tpPts > 0) sig.tp = entry + d * opt.tpPts;
+      if (sig.tp == null) sig.tp = entry + d * 2 * a;
+      if ((entry - sig.stop) * d <= 0 || (sig.tp - entry) * d <= 0) continue; // price already past stop/target at the open
+      if (order.indexOf(sig.g) < minG) continue;
+      const risk = (entry - sig.stop) * d;
+      let lot = opt.lotFn ? opt.lotFn(bal, risk, Math.abs(sig.tp - entry)) : bal * (opt.riskPct ?? 2) / 100 / (risk * pv);
+      lot = Math.floor(lot / lotStep + 1e-9) * lotStep; if (opt.maxLot) lot = Math.min(lot, opt.maxLot);
+      if (lot < minLot) { skipped++; continue; }
+      pos = { i: j + 1, t0: c[j + 1].time, type: sig.type, grade: sig.g, level: sig.L.price, entry, stop: sig.stop, tp: sig.tp, lot: +lot.toFixed(4), balBefore: bal };
+    }
+    const m = metrics(trades.map(t => ({ pnl: t.usd })));
+    return Object.assign(m, { open: pos, trades, equity: curve, endBalance: bal, startBalance: opt.balance ?? 1000, maxDDPct: maxDD, skippedTooSmall: skipped, blown: bal <= 0 });
+  }
+
+  // ---------- odds meter ----------
+  // Empirical: from candles before index k only, if you had entered at each past close,
+  // how often did price reach +tp before -sl (stop checked first) within maxHold candles?
+  function hitOdds(c, k, dir, tp, sl, opt = {}) {
+    const hold = opt.maxHold ?? 48, look = opt.lookback ?? 1000;
+    let win = 0, loss = 0, open = 0;
+    for (let j = Math.max(1, k - look); j <= k - 1; j++) {
+      const e = c[j].close; let out = 0;
+      for (let t = j + 1; t <= Math.min(k, j + hold); t++) {
+        const lo = dir > 0 ? (c[t].low - e) * dir : (c[t].high - e) * dir, hi = dir > 0 ? (c[t].high - e) * dir : (c[t].low - e) * dir;
+        if (lo <= -sl) { out = -1; break; }
+        if (hi >= tp) { out = 1; break; }
+      }
+      if (out > 0) win++; else if (out < 0) loss++; else open++;
+    }
+    const w = wilson(win, win + loss), be = sl / (tp + sl);
+    return Object.assign(w, { wins: win, losses: loss, unresolved: open, breakEven: be, evPts: (win + loss) ? w.p * tp - (1 - w.p) * sl : NaN });
+  }
+  // Theoretical for Crash/Boom drift trades: chance the drift covers `pts` before the
+  // next spike, if spikes have no memory. Needs the per-tick spike rate and drift per tick.
+  function driftOdds(prices, kind, pts, mult = 12) {
+    const st = detectSpikes(prices, kind, mult); if (st.idx.length < 5) return null;
+    const isS = new Set(st.idx); let sum = 0, n = 0;
+    for (let i = 1; i < prices.length; i++) if (!isS.has(i)) { sum += prices[i] - prices[i - 1]; n++; }
+    const drift = Math.abs(sum / n), rate = st.idx.length / (prices.length - 1);
+    if (!(drift > 0)) return null;
+    const ticks = pts / drift;
+    return { p: Math.pow(1 - rate, ticks), ticks, drift, rate, avgGap: 1 / rate };
+  }
+
+  // ---------- candle pattern strategies (price action) ----------
+  // Patterns on the candle that just closed; entry at the next candle's open.
+  // Stop = slAtr x ATR beyond entry, target = rr x stop distance. Optional: only at a wick level.
+  function patternScan(c, opt = {}) {
+    const d = opt.dir ?? 1, pat = opt.pattern ?? 'engulf', slAtr = opt.slAtr ?? 1, rr = opt.rr ?? 1, hold = opt.maxHold ?? 24, m = opt.momentum ?? 3;
+    const pv = opt.pv ?? 1, minLot = opt.minLot ?? 0.2, lotStep = opt.lotStep ?? 0.01;
+    const start = Math.max(150, opt.from ?? 150), end = Math.min(c.length - 1, opt.to ?? c.length - 1);
+    let bal = opt.balance ?? 1000, pos = null, levels = [], a = 1, skipped = 0; const trades = [];
+    for (let j = start; j < end; j++) {
+      if (j === start || j % 10 === 0) { const mc = opt.cache && opt.cache['p' + j]; if (mc) ({ a, levels } = mc); else { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { to: j + 1, atr: a, minTouches: opt.minTouches ?? 3, tol: opt.tol }); if (opt.cache) opt.cache['p' + j] = { a, levels }; } }
+      if (pos && j > pos.i) {
+        const k = c[j], lo = d > 0 ? k.low : k.high, hi = d > 0 ? k.high : k.low; let exit = null, why = '';
+        if ((lo - pos.stop) * d <= 0) { const gap = (pos.stop - lo) * d; exit = gap > a ? lo : pos.stop; why = gap > a ? 'spike through stop' : 'stop'; }
+        else if ((hi - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
+        else if (j - pos.i >= hold) { exit = k.close; why = 'time'; }
+        if (exit != null) { const pts = (exit - pos.entry) * d - (opt.cost || 0), usd = pts * pos.lot * pv; bal += usd; trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / pos.risk, balAfter: bal, t1: k.time })); pos = null; if (bal <= 0) break; }
+      }
+      if (pos || j + 1 >= (opt.live ? c.length : end)) continue; // live mode: a signal on the last closed candle enters on the forming one
+      const k = c[j], p = c[j - 1], body = Math.abs(k.close - k.open), range = k.high - k.low || 1e-9;
+      let ok = false;
+      if (pat === 'engulf') ok = (k.close - k.open) * d > 0 && (p.close - p.open) * d < 0 && (k.close - p.open) * d >= 0 && (k.open - p.close) * d <= 0;
+      else if (pat === 'pin') { const tail = d > 0 ? Math.min(k.open, k.close) - k.low : k.high - Math.max(k.open, k.close); ok = tail >= 2 * body && tail >= 0.6 * range && (d > 0 ? k.close >= k.low + range / 2 : k.close <= k.high - range / 2); }
+      else if (pat === 'momentum') { ok = true; for (let q = 0; q < m; q++) if ((c[j - q].close - c[j - q].open) * d <= 0) { ok = false; break; } }
+      if (!ok) continue;
+      if (opt.atLevel && !levels.some(L => Math.abs((d > 0 ? k.low : k.high) - L.price) <= L.tol)) continue;
+      if (opt.skipFn && opt.skipFn(j)) continue;
+      const entry = c[j + 1].open, risk = opt.slPts > 0 ? opt.slPts : slAtr * a, tpDist = opt.tpPts > 0 ? opt.tpPts : rr * risk;
+      let lot = opt.lotFn ? opt.lotFn(bal, risk, tpDist) : bal * (opt.riskPct ?? 2) / 100 / (risk * pv);
+      lot = Math.floor(lot / lotStep + 1e-9) * lotStep; if (opt.maxLot) lot = Math.min(lot, opt.maxLot);
+      if (lot < minLot) { skipped++; continue; }
+      pos = { i: j + 1, t0: c[j + 1].time, type: pat + (opt.atLevel ? ' at level' : ''), grade: '', entry, stop: entry - d * risk, tp: entry + d * tpDist, risk, lot: +lot.toFixed(4), balBefore: bal };
+    }
+    const mm = metrics(trades.map(t => ({ pnl: t.usd })));
+    return Object.assign(mm, { open: pos, trades, endBalance: bal, startBalance: opt.balance ?? 1000, skippedTooSmall: skipped });
+  }
+
+  const api = { patternScan, hitOdds, driftOdds, levelStrategyScan, squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
+})(typeof self !== 'undefined' ? self : this);
+</script>
+<script>'use strict';
+/* FX & Gold Lab — one-file iPhone web app.
+   Live prices: Deriv's public market-data WebSocket (no login, no keys).
+   Analysis: the same level/trendline code as Crash & Boom Lab (core.js, inlined above).
+   It never places trades. */
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const fmt = (x, d = 2) => (x == null || !isFinite(x)) ? '–' : (+x).toFixed(d);
+const pct = x => (x == null || !isFinite(x)) ? '–' : Math.round(x * 100) + '%';
+const KEY = 'fxlab.';                      // own storage keys: never touches Crash & Boom Lab's data
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(KEY + k)); return v == null ? d : v; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) { } };
+const S = Object.assign({ balance: 1000, riskPct: 1, sel: [], spreads: {}, saved: {}, notify: false, mkt: '', tf: 3600 }, load('settings', {}));
+const saveS = () => save('settings', S);
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 3500); }
+const TF = { 900: 'M15', 3600: 'H1', 14400: 'H4', 86400: 'D1' };
+
+// ---------------- Deriv connection ----------------
+const ENDPOINTS = ['wss://api.derivws.com/trading/v1/options/ws/public', 'wss://ws.derivws.com/websockets/v3?app_id=1089'];
+const D = {
+  ws: null, id: 1, pending: new Map(), status: 'offline', retry: 0, ep: 0,
+  setStatus(s) { this.status = s; $('#dot').className = 'dot ' + (s === 'live' ? 'on' : s === 'offline' ? '' : 'wait'); $('#status').textContent = s; },
+  start() {
+    if (this.ws) return;
+    const url = ENDPOINTS[this.ep % ENDPOINTS.length]; this.setStatus('connecting');
+    let ws; try { ws = new WebSocket(url); } catch (e) { return this.later(); }
+    const to = setTimeout(() => { try { ws.close(); } catch (e) { } }, 10000);
+    ws.onopen = async () => {
+      this.ws = ws;
+      try {
+        await this.send({ time: 1 });
+        const r = await this.send({ active_symbols: 'brief' }), list = r.active_symbols || [];
+        if (!list.some(x => ['forex', 'commodities'].includes(x.market))) throw new Error('no forex on this endpoint');
+        clearTimeout(to); this.retry = 0; this.setStatus('live'); App.onSymbols(list);
+      } catch (e) { clearTimeout(to); try { ws.close(); } catch (x) { } } // onclose moves on to the other endpoint
+    };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } const p = this.pending.get(m.req_id); if (p) { this.pending.delete(m.req_id); m.error ? p.rej(new Error(m.error.message || m.error.code)) : p.res(m); } };
+    ws.onclose = () => { clearTimeout(to); if (this.ws === ws) this.ws = null; for (const [, p] of this.pending) p.rej(new Error('connection closed')); this.pending.clear(); if (this.status !== 'live') this.ep++; this.setStatus('reconnecting'); this.later(); };
+  },
+  later() { const d = Math.min(30000, 1000 * 2 ** this.retry++); clearTimeout(this.rt); this.rt = setTimeout(() => this.start(), d); },
+  send(req) {
+    return new Promise((res, rej) => {
+      if (!this.ws || this.ws.readyState !== 1) return rej(new Error('not connected'));
+      const id = this.id++; const t = setTimeout(() => { if (this.pending.delete(id)) rej(new Error('Deriv did not answer')); }, 20000);
+      this.pending.set(id, { res: v => { clearTimeout(t); res(v); }, rej: e => { clearTimeout(t); rej(e); } });
+      this.ws.send(JSON.stringify(Object.assign({}, req, { req_id: id })));
+    });
+  }
+};
+setInterval(() => { if (D.ws && D.ws.readyState === 1) D.send({ ping: 1 }).catch(() => { }); }, 30000);
+
+// candles with a small cache; the newest candle is still forming
+const CACHE = {};
+async function candles(sym, gran, count = 2500, maxAge = 60000) {
+  const k = sym + '|' + gran + '|' + count, c = CACHE[k];
+  if (c && Date.now() - c.at < maxAge) return c.data;
+  const r = await D.send({ ticks_history: sym, style: 'candles', granularity: gran, count, end: 'latest' });
+  const data = (r.candles || []).map(x => ({ time: +x.epoch, open: +x.open, high: +x.high, low: +x.low, close: +x.close }));
+  CACHE[k] = { at: Date.now(), data }; return data;
+}
+
+// ---------------- instruments ----------------
+const PREFERRED = ['frxEURUSD', 'frxGBPUSD', 'frxUSDJPY', 'frxAUDUSD', 'frxUSDCAD', 'frxUSDCHF', 'frxNZDUSD', 'frxEURJPY', 'frxGBPJPY', 'frxEURGBP', 'frxXAUUSD', 'frxXAGUSD'];
+const symOf = x => x.symbol || x.underlying_symbol;
+function spec(sym) {
+  const code = sym.replace(/^frx/, ''), base = code.slice(0, 3), quote = code.slice(3, 6);
+  const metal = base === 'XAU' || base === 'XAG' || base === 'XPT' || base === 'XPD';
+  const pip = quote === 'JPY' ? 0.01 : base === 'XAU' ? 0.1 : base === 'XAG' ? 0.01 : metal ? 0.1 : 0.0001;
+  const contract = base === 'XAU' ? 100 : base === 'XAG' ? 5000 : metal ? 100 : 100000;
+  const defSpread = base === 'XAU' ? 3.5 : base === 'XAG' ? 3 : (['EURUSD', 'USDJPY', 'GBPUSD'].includes(code) ? 1.2 : ['AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD'].includes(code) ? 1.8 : 2.8);
+  return { code, base, quote, metal, pip, contract, digits: quote === 'JPY' ? 3 : base === 'XAU' ? 2 : base === 'XAG' ? 3 : 5, defSpread };
+}
+const lastPx = {};
+function quoteToUSD(quote) {
+  if (quote === 'USD') return 1;
+  if (lastPx['frxUSD' + quote]) return 1 / lastPx['frxUSD' + quote];
+  if (lastPx['frx' + quote + 'USD']) return lastPx['frx' + quote + 'USD'];
+  return { JPY: 1 / 150, GBP: 1.27, CHF: 1.12, CAD: 0.73, EUR: 1.08, AUD: 0.65, NZD: 0.6 }[quote] || 1; // rough fallback until prices load
+}
+// US dollars gained or lost per 1.0 price move, per 1 standard lot
+const usdPerPoint = sym => { const s = spec(sym); return s.contract * quoteToUSD(s.quote); };
+const pipUSD = sym => usdPerPoint(sym) * spec(sym).pip;
+const spreadPx = sym => (S.spreads[sym] ?? spec(sym).defSpread) * spec(sym).pip;
+const px = (sym, v) => fmt(v, spec(sym).digits);
+const toPips = (sym, d) => d / spec(sym).pip;
+
+// ---------------- sessions (DST handled by the time zones) ----------------
+const SESSIONS = [
+  { name: 'Sydney', tz: 'Australia/Sydney', open: 7, close: 16 },
+  { name: 'Tokyo', tz: 'Asia/Tokyo', open: 9, close: 18 },
+  { name: 'London', tz: 'Europe/London', open: 8, close: 17 },
+  { name: 'New York', tz: 'America/New_York', open: 8, close: 17 }
+];
+const zoneParts = (d, tz) => { const p = {}; for (const x of new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, weekday: 'short', hour: 'numeric', minute: 'numeric' }).formatToParts(d)) p[x.type] = x.value; return { wd: p.weekday, h: (+p.hour % 24) + (+p.minute) / 60 }; };
+function sessionOpen(s, d) { const z = zoneParts(d, s.tz); return !['Sat', 'Sun'].includes(z.wd) && z.h >= s.open && z.h < s.close; }
+function fxWeekendClosed(d) { const z = zoneParts(d, 'America/New_York'); return z.wd === 'Sat' || (z.wd === 'Fri' && z.h >= 17) || (z.wd === 'Sun' && z.h < 17); }
+function nextChange(s, d) { const was = sessionOpen(s, d), t0 = Math.ceil(d.getTime() / 300000) * 300000; for (let m = 0; m <= 7 * 24 * 60; m += 5) { const t = new Date(t0 + m * 60000); if (sessionOpen(s, t) !== was) return t; } return null; }
+const isLdnNy = epoch => { const d = new Date(epoch * 1000); return sessionOpen(SESSIONS[2], d) || sessionOpen(SESSIONS[3], d); };
+const hm = d => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const dayHm = d => d.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+// ---------------- trend ----------------
+async function trendInfo(sym) {
+  const c = (await candles(sym, 14400, 600, 300000)).slice(0, -1); if (c.length < 220) return null;
+  const cl = c.map(x => x.close), e50 = Core.ema(cl, 50), e200 = Core.ema(cl, 200), n = c.length - 1;
+  const slope = e50[n] - e50[n - 10], a = Core.typicalAtr(c);
+  let bias = 'range';
+  if (cl[n] > e50[n] && e50[n] > e200[n] && slope > 0.2 * a) bias = 'up';
+  if (cl[n] < e50[n] && e50[n] < e200[n] && slope < -0.2 * a) bias = 'down';
+  return { bias, e50: e50[n], e200: e200[n], c, ema50: e50, ema200: e200 };
+}
+// bias at any past time (for backtests): same rule, using only H4 candles closed before t
+function biasSeries(c4) {
+  const cl = c4.map(x => x.close), e50 = Core.ema(cl, 50), e200 = Core.ema(cl, 200), a = Core.typicalAtr(c4);
+  return c4.map((k, i) => { if (i < 210) return { t: k.time + 14400, b: 'range' }; const s = e50[i] - e50[i - 10]; return { t: k.time + 14400, b: cl[i] > e50[i] && e50[i] > e200[i] && s > 0.2 * a ? 'up' : cl[i] < e50[i] && e50[i] < e200[i] && s < -0.2 * a ? 'down' : 'range' }; });
+}
+function biasAt(series, t) { let lo = 0, hi = series.length - 1, r = 'range'; while (lo <= hi) { const m = (lo + hi) >> 1; if (series[m].t <= t) { r = series[m].b; lo = m + 1; } else hi = m - 1; } return r; }
+
+// ---------------- the app ----------------
+const App = {
+  all: [], info: {},
+  onSymbols(list) {
+    this.all = list.filter(x => ['forex', 'commodities'].includes(x.market)).map(x => ({ sym: symOf(x), name: x.display_name, market: x.market, sub: x.submarket_display_name || x.submarket || '', open: x.exchange_is_open !== 0 }));
+    for (const x of this.all) this.info[x.sym] = x;
+    if (!S.sel.length) S.sel = PREFERRED.filter(s => this.info[s]);
+    if (!S.sel.length) S.sel = this.all.slice(0, 10).map(x => x.sym);
+    S.sel = S.sel.filter(s => this.info[s]); if (!S.mkt || !this.info[S.mkt]) S.mkt = S.sel[0]; saveS();
+    UI.fill(); UI.refresh();
+  },
+  name: s => (App.info[s] || {}).name || s.replace(/^frx/, '')
+};
+
+// Today: sessions + one card per market
+const Today = {
+  sessions() {
+    const now = new Date(), closed = fxWeekendClosed(now);
+    const rows = SESSIONS.map(s => { const o = !closed && sessionOpen(s, now), nx = nextChange(s, now); return `<div class="sess ${o ? 'open' : ''}"><b>${s.name}</b><span>${o ? 'OPEN' : 'closed'}</span><small>${nx ? (o ? 'closes ' : 'opens ') + dayHm(nx) : ''}</small></div>`; }).join('');
+    const ldn = sessionOpen(SESSIONS[2], now), ny = sessionOpen(SESSIONS[3], now);
+    const tip = closed ? 'Forex is closed for the weekend (Friday 5pm to Sunday 5pm New York time). Prices will gap when it reopens.'
+      : ldn && ny ? 'London and New York overlap: the busiest, most liquid hours of the day. Best time for breakouts.'
+        : ldn || ny ? `${ldn ? 'London' : 'New York'} is open: good liquidity.` : 'Only Asian sessions open: moves are usually smaller. JPY, AUD and NZD pairs are most active.';
+    return `<div class="card"><h3>Sessions <small class="mute">your time</small></h3><div class="sessrow">${rows}</div><p class="${closed ? 'warn' : 'mute'}" style="margin:8px 0 0">${tip}</p></div>`;
+  },
+  async render() {
+    $('#tdSess').innerHTML = this.sessions();
+    if (D.status !== 'live') { $('#tdCards').innerHTML = `<div class="card wait">Connecting to Deriv… (status: ${esc(D.status)})</div>`; return; }
+    const out = [];
+    for (const sym of S.sel) {
+      try { out.push(await this.card(sym)); } catch (e) { out.push(`<div class="card"><b>${esc(App.name(sym))}</b><p class="mute">Could not load: ${esc(e.message)}</p></div>`); }
+      $('#tdCards').innerHTML = out.join('') + (out.length < S.sel.length ? '<div class="card mute">Loading the rest…</div>' : '');
+    }
+    UI.wireCards($('#tdCards'));
+  },
+  async card(sym) {
+    const c1 = (await candles(sym, 3600, 1000)), now = c1[c1.length - 1], last = c1.slice(0, -1); lastPx[sym] = now.close;
+    const T = await trendInfo(sym), info = App.info[sym] || {}, open = info.open !== false && !fxWeekendClosed(new Date());
+    const a = Core.typicalAtr(last), lv = Core.horizontalLevels(last, { tol: 0.3, minTouches: 3 });
+    const p = now.close, sup = lv.filter(L => L.price < p - L.tol).sort((x, y) => y.price - x.price)[0], res = lv.filter(L => L.price > p + L.tol).sort((x, y) => x.price - y.price)[0];
+    const day = (await candles(sym, 86400, 30, 300000)), today = day[day.length - 1], adr = Core.median(day.slice(-21, -1).map(k => k.high - k.low));
+    const usedPct = adr ? (today.high - today.low) / adr : NaN;
+    const no = [];
+    if (!open) no.push('Market is closed right now.');
+    if (!T || T.bias === 'range') no.push('No clear H4 trend: price is chopping between the averages, so trend setups fail more often.');
+    if (usedPct > 1.1) no.push(`Today already moved ${pct(usedPct)} of its usual daily range: late entries often get the reversal.`);
+    if (open && !isLdnNy(Date.now() / 1000)) no.push('Outside London/New York hours: moves are thinner. Fine for JPY/AUD pairs, weaker for the rest.');
+    let plan = '';
+    if (T && T.bias !== 'range') {
+      const up = T.bias === 'up', L = up ? sup : res, tgt = up ? res : sup;
+      if (L) {
+        const stop = up ? L.price - L.tol - 0.5 * a : L.price + L.tol + 0.5 * a, tp = tgt ? (up ? tgt.price - tgt.tol : tgt.price + tgt.tol) : (up ? L.price + 2 * a : L.price - 2 * a);
+        const entry = up ? L.price + L.tol : L.price - L.tol, riskPips = toPips(sym, Math.abs(entry - stop)), lot = lotFor(sym, Math.abs(entry - stop));
+        plan = `<div class="plan"><b class="${up ? 'up' : 'dn'}">${up ? 'BUY the dip' : 'SELL the rally'}</b> near <b>${px(sym, L.price)}</b> (${L.touches} touches)<br>Stop ${px(sym, stop)} (${fmt(riskPips, 1)} pips) · Target ${px(sym, tp)} (${fmt(toPips(sym, Math.abs(tp - entry)), 1)} pips) · ${fmt(lot, 2)} lots at ${S.riskPct}%<br><span class="mute">${fmt(toPips(sym, Math.abs(p - L.price)), 1)} pips away. Wait for a candle to close back ${up ? 'above' : 'below'} the level.</span></div>`;
+      } else plan = `<p class="mute">Trend is ${T.bias} but no tested level nearby to trade from.</p>`;
+    }
+    const sv = S.saved[sym];
+    return `<div class="card mk" data-mkt="${esc(sym)}"><div class="row sb"><b>${esc(App.name(sym))}</b><span class="big">${px(sym, p)}</span></div>
+      <div class="chips"><span class="chip ${T ? T.bias : ''}">H4 trend: ${T ? T.bias.toUpperCase() : '?'}</span><span class="chip">ATR(H1) ${fmt(toPips(sym, a), 1)} pips</span><span class="chip">Day range used ${pct(usedPct)}</span>${sv ? `<span class="chip follow">Following: ${esc(sv.label)}</span>` : ''}</div>
+      ${no.length ? `<div class="stop"><b>${no.length === 1 && no[0].startsWith('Outside') ? 'Careful' : 'DO NOT ENTER right now'}</b><ul>${no.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '<div class="go">Conditions OK for a with-trend setup.</div>'}
+      ${plan}
+      <div class="row"><button class="sm" data-chart="${esc(sym)}">Chart</button><button class="sm" data-lab="${esc(sym)}">Test strategies</button></div></div>`;
+  }
+};
+function lotFor(sym, stopDist) { const usd = S.balance * S.riskPct / 100, perLot = stopDist * usdPerPoint(sym); return perLot > 0 ? Math.floor(usd / perLot * 100) / 100 : 0; }
+
+// Chart tab
+const Chart = {
+  chart: null, series: null, extra: [],
+  async show(sym, tf, mark) {
+    if (sym) S.mkt = sym; if (tf) S.tf = tf; saveS(); $('#chMkt').value = S.mkt; $('#chTf').value = S.tf;
+    if (D.status !== 'live') { $('#chInfo').textContent = 'Waiting for Deriv…'; return; }
+    const c = await candles(S.mkt, S.tf, S.tf <= 900 ? 2000 : 1500), closed = c.slice(0, -1);
+    if (!this.chart) {
+      this.chart = LightweightCharts.createChart($('#chart'), { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#9fb0bf' }, grid: { vertLines: { color: '#17212b' }, horzLines: { color: '#17212b' } }, timeScale: { timeVisible: true, borderColor: '#24313e' }, rightPriceScale: { borderColor: '#24313e' } });
+      this.series = this.chart.addCandlestickSeries({ upColor: '#2ecc71', downColor: '#ff5c5c', wickUpColor: '#2ecc71', wickDownColor: '#ff5c5c', borderVisible: false });
+      this.e50 = this.chart.addLineSeries({ color: '#5aa9ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+      this.e200 = this.chart.addLineSeries({ color: '#f5c542', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    }
+    const dg = spec(S.mkt).digits; this.series.applyOptions({ priceFormat: { type: 'price', precision: dg, minMove: Math.pow(10, -dg) } });
+    this.series.setData(c);
+    const cl = c.map(x => x.close), e50 = Core.ema(cl, 50), e200 = Core.ema(cl, 200);
+    this.e50.setData(c.map((k, i) => ({ time: k.time, value: e50[i] })).slice(50)); this.e200.setData(c.map((k, i) => ({ time: k.time, value: e200[i] })).slice(200));
+    for (const x of this.extra) { try { x.line ? this.series.removePriceLine(x.line) : this.chart.removeSeries(x.s); } catch (e) { } } this.extra = [];
+    const lv = Core.horizontalLevels(closed, { tol: 0.3, minTouches: 3 }).sort((a, b) => b.touches - a.touches).slice(0, 8);
+    for (const L of lv) this.extra.push({ line: this.series.createPriceLine({ price: L.price, color: L.side === 'R' ? '#ff5c5c88' : '#2ecc7188', lineWidth: 1, lineStyle: 2, title: `${L.touches}x` }) });
+    const tl = Core.trendLines(closed, { tol: 0.25, minTouches: 3, lookback: 150 });
+    for (const T of tl) { const s = this.chart.addLineSeries({ color: T.type === 'R' ? '#ff9f43' : '#7bed9f', lineWidth: 2, priceLineVisible: false, lastValueVisible: false }); s.setData([{ time: closed[T.i].time, value: T.at(T.i) }, { time: closed[closed.length - 1].time, value: T.at(closed.length - 1) }]); this.extra.push({ s }); }
+    let markers = [];
+    if (mark) {
+      for (const [p, col, t] of [[mark.entry, '#e0e6ec', 'entry'], [mark.stop, '#ff5c5c', 'stop'], [mark.tp, '#2ecc71', 'target']]) this.extra.push({ line: this.series.createPriceLine({ price: p, color: col, lineWidth: 1, title: t }) });
+      const snap = t => Math.floor(t / S.tf) * S.tf;
+      markers = [{ time: snap(mark.t0), position: mark.dir > 0 ? 'belowBar' : 'aboveBar', color: mark.dir > 0 ? '#2ecc71' : '#ff5c5c', shape: mark.dir > 0 ? 'arrowUp' : 'arrowDown', text: mark.dir > 0 ? 'BUY' : 'SELL' }];
+      if (mark.t1) markers.push({ time: snap(mark.t1), position: 'inBar', color: mark.R > 0 ? '#2ecc71' : '#ff5c5c', shape: 'circle', text: mark.R > 0 ? 'won' : 'lost' });
+      markers.sort((a, b) => a.time - b.time);
+      const k = c.findIndex(x => x.time >= snap(mark.t0)); if (k >= 0) this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, k - 60), to: k + 40 });
+    } else this.chart.timeScale().fitContent();
+    this.series.setMarkers(markers);
+    $('#chInfo').innerHTML = `${esc(App.name(S.mkt))} ${TF[S.tf]} · ${px(S.mkt, c[c.length - 1].close)} · <span style="color:#5aa9ff">EMA50</span> <span style="color:#f5c542">EMA200</span> · dashed = levels (touches), orange/green = trendlines${mark ? ` · <b>${mark.dir > 0 ? 'BUY' : 'SELL'} ${esc(mark.type || '')}</b> ${mark.R != null ? `→ ${mark.R > 0 ? '+' : ''}${fmt(mark.R, 2)}R (${esc(mark.why || '')})` : ''}` : ''}`;
+  }
+};
+
+// Correlations
+const Corr = {
+  async render() {
+    if (D.status !== 'live') { $('#coOut').innerHTML = '<div class="card wait">Waiting for Deriv…</div>'; return; }
+    $('#coOut').innerHTML = '<div class="card mute">Calculating from the last 300 hourly candles…</div>';
+    const ser = {};
+    for (const s of S.sel) { try { const c = (await candles(s, 3600, 301)).slice(0, -1); ser[s] = new Map(c.map(k => [k.time, k.close])); } catch (e) { } }
+    const syms = Object.keys(ser), M = {};
+    const corr = (a, b) => { const A = ser[a], B = ser[b], ts = [...A.keys()].filter(t => B.has(t)).sort((x, y) => x - y), ra = [], rb = []; for (let i = 1; i < ts.length; i++) { ra.push(Math.log(A.get(ts[i]) / A.get(ts[i - 1]))); rb.push(Math.log(B.get(ts[i]) / B.get(ts[i - 1]))); } const n = ra.length; if (n < 50) return NaN; const ma = ra.reduce((x, y) => x + y, 0) / n, mb = rb.reduce((x, y) => x + y, 0) / n; let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { sab += (ra[i] - ma) * (rb[i] - mb); saa += (ra[i] - ma) ** 2; sbb += (rb[i] - mb) ** 2; } return sab / Math.sqrt(saa * sbb); };
+    const pairs = [];
+    for (let i = 0; i < syms.length; i++) for (let j = i + 1; j < syms.length; j++) { const r = corr(syms[i], syms[j]); M[syms[i] + '|' + syms[j]] = M[syms[j] + '|' + syms[i]] = r; if (isFinite(r)) pairs.push({ a: syms[i], b: syms[j], r }); }
+    const short = s => s.replace(/^frx/, '');
+    const col = r => !isFinite(r) ? '#1a232d' : r > 0 ? `rgba(46,204,113,${Math.abs(r) * 0.85})` : `rgba(255,92,92,${Math.abs(r) * 0.85})`;
+    const table = `<div class="scroll"><table class="corr"><tr><th></th>${syms.map(s => `<th>${short(s)}</th>`).join('')}</tr>${syms.map(a => `<tr><th>${short(a)}</th>${syms.map(b => a === b ? '<td class="mute">–</td>' : `<td style="background:${col(M[a + '|' + b])}">${fmt(M[a + '|' + b], 2)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+    const opp = pairs.filter(p => p.r < -0.5).sort((x, y) => x.r - y.r).slice(0, 6), same = pairs.filter(p => p.r > 0.6).sort((x, y) => y.r - x.r).slice(0, 6);
+    const li = (p, w) => `<li><b>${App.name(p.a)}</b> & <b>${App.name(p.b)}</b>: ${fmt(p.r, 2)} — ${w}</li>`;
+    $('#coOut').innerHTML = `<div class="card"><h3>Move OPPOSITE (reverse)</h3>${opp.length ? `<ul>${opp.map(p => li(p, 'when one rises the other usually falls')).join('')}</ul>` : '<p class="mute">No strong opposite pairs right now.</p>'}
+      <h3>Move TOGETHER</h3>${same.length ? `<ul>${same.map(p => li(p, 'buying both doubles the same bet')).join('')}</ul>` : '<p class="mute">None above 0.6.</p>'}
+      <p class="mute">1.00 = always together, −1.00 = always opposite, 0 = unrelated. From the last 300 hourly candles. Use it to avoid doubling risk (two trades that are really the same) or to confirm a move (gold up while USD pairs fall).</p></div>
+      <div class="card"><h3>All pairs</h3>${table}</div>`;
+  }
+};
+
+// ---------------- Strategy lab ----------------
+const SETUPS = { 1: 'dip', 2: 'breakout', 4: 'trendline' }, setupNames = m => Object.entries(SETUPS).filter(([b]) => m & +b).map(([, n]) => n);
+function luck(trades) {
+  if (trades.length < 5) return null;
+  const n = trades.length, k = trades.filter(t => t.R > 0).length, p0 = trades.reduce((s, t) => { const sl = Math.abs(t.entry - t.stop), tp = Math.abs(t.tp - t.entry); return s + sl / (sl + tp); }, 0) / n;
+  const lg = x => { let s = 0; for (let i = 2; i <= x; i++) s += Math.log(i); return s; };
+  let tail = 0; for (let j = k; j <= n; j++) tail += Math.exp(lg(n) - lg(j) - lg(n - j) + j * Math.log(p0) + (n - j) * Math.log(1 - p0));
+  return { n, k, p0, tail, verdict: tail < 0.01 ? 'very unlikely to be luck' : tail < 0.05 ? 'probably not luck' : tail < 0.2 ? 'could easily be luck' : 'looks like luck' };
+}
+function stats(tr) {
+  const n = tr.length; if (!n) return { n: 0 };
+  const R = tr.map(t => t.R), m = R.reduce((a, b) => a + b, 0) / n, sd = Math.sqrt(R.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, n - 1));
+  const gw = R.filter(x => x > 0).reduce((a, b) => a + b, 0), gl = -R.filter(x => x <= 0).reduce((a, b) => a + b, 0);
+  const days = {}; for (const t of tr) { const d = new Date(t.t0 * 1000).toDateString(); days[d] = (days[d] || 0) + t.R; }
+  const dv = Object.values(days);
+  return { n, win: tr.filter(t => t.R > 0).length / n, meanR: m, ci: [m - 1.96 * sd / Math.sqrt(n), m + 1.96 * sd / Math.sqrt(n)], pf: gl ? gw / gl : Infinity, totalR: m * n, days: dv.length, posDays: dv.filter(x => x > 0).length, worstDay: Math.min(...dv), fit: n >= 20 ? m - sd / Math.sqrt(n) : -Infinity };
+}
+const Lab = {
+  busy: false, last: {},
+  async data(sym) {
+    const out = {};
+    for (const tf of [900, 3600]) out[tf] = (await candles(sym, tf, 2500, 600000)).slice(0, -1);
+    out.bias = biasSeries((await candles(sym, 14400, 1500, 600000)).slice(0, -1));
+    return out;
+  },
+  // run one combination: both directions, then keep trades that match the H4 trend (and session if asked)
+  run(c, bias, p, cache, sym, range) {
+    const tr = [];
+    for (const dir of [1, -1]) {
+      const r = Core.levelStrategyScan(c, { dir, setups: setupNames(p.setups), minGrade: p.grade, maxHold: p.hold, tol: 0.3, minTouches: 3, cost: spreadPx(sym), balance: 1000, riskPct: 1, pv: usdPerPoint(sym), minLot: 0, lotStep: 1e-6, cache, from: range.from, to: range.to });
+      for (const t of r.trades) { const b = biasAt(bias, t.t0); if ((dir > 0 ? 'up' : 'down') !== b) continue; if (p.sess && !isLdnNy(t.t0)) continue; tr.push(Object.assign(t, { dir })); }
+    }
+    return tr.sort((a, b) => a.t0 - b.t0);
+  },
+  async find(sym, onProgress) {
+    const d = await this.data(sym), grid = [];
+    for (const tf of [900, 3600]) for (const setups of [1, 2, 4, 3, 5, 7]) for (const grade of ['B', 'B+', 'A']) for (const hold of [8, 24]) for (const sess of [0, 1]) grid.push({ tf, setups, grade, hold, sess });
+    const caches = { 900: {}, 3600: {} }; let best = null, k = 0;
+    for (const p of grid) {
+      const c = d[p.tf], split = Math.floor(c.length * 0.7);
+      const tr = this.run(c, d.bias, p, caches[p.tf], sym, { from: 210, to: split }), st = stats(tr);
+      if (!best || st.fit > best.st.fit) best = { p, st };
+      if (++k % 6 === 0) { onProgress && onProgress(k, grid.length); await new Promise(r => setTimeout(r, 0)); }
+    }
+    if (!best || !isFinite(best.st.fit)) return { sym, none: true, tried: grid.length };
+    const c = d[best.p.tf], split = Math.floor(c.length * 0.7);
+    const exam = this.run(c, d.bias, best.p, caches[best.p.tf], sym, { from: split, to: c.length - 1 }), es = stats(exam), lk = luck(exam);
+    const grade = es.n < 15 ? 'Too few trades' : es.ci[0] > 0 && es.pf > 1.3 && es.n >= 40 ? 'Strong' : es.ci[0] > 0 ? 'Moderate' : es.meanR > 0 ? 'Weak' : 'Losing';
+    return { sym, p: best.p, train: best.st, exam: es, trades: exam, luck: lk, grade, tried: grid.length, at: Date.now(), from: c[split].time, to: c[c.length - 1].time };
+  },
+  label: p => `${TF[p.tf]} ${setupNames(p.setups).join(" + ")}, grade ${p.grade} or better, close within ${p.hold} candles${p.sess ? ' · London/NY only' : ''}`,
+  html(r) {
+    if (r.none) return `<div class="card"><b>${esc(App.name(r.sym))}</b><p class="mute">No version made 20+ trades on the older data (${r.tried} tried).</p></div>`;
+    const e = r.exam, good = ['Strong', 'Moderate'].includes(r.grade) && r.luck && r.luck.tail < 0.05, sv = S.saved[r.sym];
+    const rows = r.trades.slice().reverse().map((t, i) => `<tr data-tr="${r.trades.length - 1 - i}"><td>${new Date(t.t0 * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td><b class="${t.dir > 0 ? 'up' : 'dn'}">${t.dir > 0 ? 'BUY' : 'SELL'}</b></td><td>${esc(t.type)} ${esc(t.grade)}</td><td>${px(r.sym, t.entry)}</td><td class="${t.R > 0 ? 'up' : 'dn'}">${t.R > 0 ? '+' : ''}${fmt(t.R, 2)}R</td><td>${esc(t.why === 'spike through stop' ? 'gap through stop' : t.why)}</td></tr>`).join('');
+    return `<div class="card" data-res="${esc(r.sym)}"><div class="row sb"><b>${esc(App.name(r.sym))}</b><span class="chip g-${esc(r.grade.replace(/ /g, ''))}">${esc(r.grade)}</span></div>
+      <p>Best version on older data: <b>${esc(this.label(r.p))}</b>, only trading with the H4 trend.</p>
+      <p>On the <b>newest 30%</b> (never seen while choosing; ${new Date(r.from * 1000).toLocaleDateString()} – ${new Date(r.to * 1000).toLocaleDateString()}): <b>${e.n}</b> trades, <b>${pct(e.win)}</b> won, <b>${fmt(e.meanR, 2)}R</b> per trade (range ${fmt(e.ci[0], 2)} to ${fmt(e.ci[1], 2)}), total ${fmt(e.totalR, 1)}R, profit factor ${fmt(e.pf, 2)}, profitable ${e.posDays}/${e.days} days, worst day ${fmt(e.worstDay, 1)}R.</p>
+      <p class="mute">At ${S.riskPct}% risk that's about ${fmt(e.meanR * S.riskPct, 2)}% per trade. Spread ${fmt(S.spreads[r.sym] ?? spec(r.sym).defSpread, 1)} pips counted. Training: ${r.train.n} trades, ${fmt(r.train.meanR, 2)}R. ${r.tried} versions tried.</p>
+      ${r.luck ? `<p><b>Luck check:</b> random entries with these stops/targets win ${pct(r.luck.p0)}; this record by luck ${fmt(r.luck.tail * 100, r.luck.tail < 0.01 ? 2 : 1)}% — <b>${r.luck.verdict}</b>.</p>` : ''}
+      <div class="${good ? 'go' : 'stop'}">${good ? 'Passed: worth following on demo.' : 'Not proven: don\'t trade this with real money.'}</div>
+      <div class="row"><button class="sm" data-follow="${esc(r.sym)}">${sv && JSON.stringify(sv.p) === JSON.stringify(r.p) ? 'Following ✓ (tap to stop)' : 'Follow: alert me on new entries'}</button></div>
+      <details><summary>Its ${e.n} exam trades (tap one to see it on the chart)</summary><div class="scroll"><table class="stack"><tr><th>Opened</th><th>Side</th><th>Setup</th><th>Entry</th><th>Result</th><th>Exit</th></tr>${rows}</table></div></details></div>`;
+  },
+  async go(syms) {
+    if (this.busy || D.status !== 'live') return toast(D.status !== 'live' ? 'Waiting for Deriv…' : 'Already testing…');
+    this.busy = true; const out = $('#labOut');
+    try {
+      for (const sym of syms) {
+        const ph = document.createElement('div'); ph.className = 'card mute'; ph.textContent = `Testing ${App.name(sym)}…`; out.prepend(ph);
+        try { const r = await this.find(sym, (k, n) => ph.textContent = `Testing ${App.name(sym)}… ${k}/${n}`); this.last[sym] = r; ph.outerHTML = this.html(r); }
+        catch (e) { ph.textContent = `${App.name(sym)}: ${e.message}`; }
+        UI.wireLab();
+      }
+    } finally { this.busy = false; }
+  }
+};
+
+// Live alerts for followed strategies (while the app is open)
+const Alerts = {
+  sent: load('sent', {}),
+  async check() {
+    if (D.status !== 'live' || fxWeekendClosed(new Date())) return;
+    for (const sym of Object.keys(S.saved)) {
+      const sv = S.saved[sym], p = sv.p;
+      try {
+        const c = await candles(sym, p.tf, 1000, 30000), T = await trendInfo(sym); if (!T || T.bias === 'range') continue;
+        if (p.sess && !isLdnNy(Date.now() / 1000)) continue;
+        const dir = T.bias === 'up' ? 1 : -1, n = c.length;
+        const r = Core.levelStrategyScan(c, { dir, live: true, from: (n - 2) - ((n - 2) % 5), setups: setupNames(p.setups), minGrade: p.grade, maxHold: p.hold, tol: 0.3, minTouches: 3, balance: S.balance, riskPct: S.riskPct, pv: usdPerPoint(sym), minLot: 0.01, lotStep: 0.01 });
+        const t = r.open && r.open.i === n - 1 ? r.open : null; if (!t) continue;
+        const id = sym + '|' + c[n - 1].time; if (this.sent[id]) continue; this.sent[id] = 1; save('sent', this.sent);
+        const msg = `${dir > 0 ? 'BUY' : 'SELL'} ${App.name(sym)} (${TF[p.tf]}) ${t.type} ${t.grade}: entry ~${px(sym, t.entry)}, stop ${px(sym, t.stop)}, target ${px(sym, t.tp)}, ${fmt(t.lot, 2)} lots`;
+        const list = load('entries', []); list.unshift({ at: Date.now(), sym, msg, dir, entry: t.entry, stop: t.stop, tp: t.tp, t0: t.t0, type: t.type, tf: p.tf }); save('entries', list.slice(0, 100));
+        toast(msg); if (S.notify && 'Notification' in window && Notification.permission === 'granted') { try { new Notification('FX & Gold Lab', { body: msg }); } catch (e) { } }
+        UI.entries();
+      } catch (e) { }
+    }
+  }
+};
+setInterval(() => Alerts.check(), 60000);
+
+// Risk calculator
+const Risk = {
+  render() {
+    const sym = $('#rkMkt').value || S.mkt; if (!sym) return;
+    const stopPips = +$('#rkStop').value || 20, usd = S.balance * S.riskPct / 100, pv = pipUSD(sym), lot = pv > 0 ? Math.floor(usd / (stopPips * pv) * 100) / 100 : 0;
+    $('#rkOut').innerHTML = `<div class="grid2"><div class="kpi"><div class="l">Risk per trade</div><div class="big">$${fmt(usd, 2)}</div></div><div class="kpi"><div class="l">Lot size</div><div class="big">${fmt(lot, 2)}</div></div><div class="kpi"><div class="l">1 pip per 1 lot</div><div class="big">$${fmt(pv, 2)}</div></div><div class="kpi"><div class="l">1 pip size</div><div class="big">${spec(sym).pip}</div></div></div>
+      <p class="mute">${lot < 0.01 ? 'Below the 0.01 minimum lot: use a wider account or a tighter stop. ' : ''}Standard lot = ${spec(sym).contract.toLocaleString()} ${spec(sym).metal ? 'oz' : 'units'}. Values for USD accounts; crosses use live rates. Check your broker's contract specs, they can differ.</p>`;
+  }
+};
+
+// ---------------- UI ----------------
+const UI = {
+  tab: 'today',
+  show(t) { this.tab = t; $$('section.tab').forEach(s => s.hidden = s.id !== 't-' + t); $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); this.refresh(); },
+  refresh() {
+    if (this.tab === 'today') Today.render();
+    if (this.tab === 'chart') Chart.show().catch(e => $('#chInfo').textContent = e.message);
+    if (this.tab === 'corr') Corr.render();
+    if (this.tab === 'risk') Risk.render();
+    if (this.tab === 'lab') this.entries();
+  },
+  fill() {
+    const opts = list => list.map(s => `<option value="${esc(s)}">${esc(App.name(s))}</option>`).join('');
+    for (const id of ['#chMkt', '#rkMkt', '#lbMkt']) $(id).innerHTML = opts(S.sel);
+    $('#chMkt').value = S.mkt; $('#rkMkt').value = S.mkt;
+    $('#mkList').innerHTML = App.all.map(x => `<label class="mkopt"><input type="checkbox" value="${esc(x.sym)}" ${S.sel.includes(x.sym) ? 'checked' : ''}> ${esc(x.name)} <small class="mute">${esc(x.sub)}${x.open ? '' : ' · closed'}</small></label>`).join('');
+    $('#spMkt').innerHTML = opts(S.sel); this.spread();
+  },
+  spread() { const s = $('#spMkt').value; if (s) $('#spVal').value = S.spreads[s] ?? spec(s).defSpread; },
+  entries() {
+    const list = load('entries', []);
+    $('#enOut').innerHTML = list.length ? list.slice(0, 20).map((e, i) => `<div class="entry" data-en="${i}"><b class="${e.dir > 0 ? 'up' : 'dn'}">${e.dir > 0 ? 'BUY' : 'SELL'}</b> ${esc(e.msg.replace(/^(BUY|SELL) /, ''))}<br><small class="mute">${new Date(e.at).toLocaleString()}</small></div>`).join('') : '<p class="mute">No entries yet. Follow a strategy that passed, and keep the app open.</p>';
+    $$('#enOut [data-en]').forEach(el => el.onclick = () => { const e = list[+el.dataset.en]; UI.show('chart'); Chart.show(e.sym, e.tf, { entry: e.entry, stop: e.stop, tp: e.tp, t0: e.t0, dir: e.dir, type: e.type }); });
+  },
+  wireCards(el) {
+    el.querySelectorAll('[data-chart]').forEach(b => b.onclick = () => { S.mkt = b.dataset.chart; this.show('chart'); });
+    el.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { this.show('lab'); $('#lbMkt').value = b.dataset.lab; Lab.go([b.dataset.lab]); });
+  },
+  wireLab() {
+    $$('#labOut [data-follow]').forEach(b => b.onclick = () => {
+      const sym = b.dataset.follow, r = Lab.last[sym]; if (!r) return;
+      if (S.saved[sym] && JSON.stringify(S.saved[sym].p) === JSON.stringify(r.p)) { delete S.saved[sym]; toast('Stopped following.'); }
+      else { S.saved[sym] = { p: r.p, label: Lab.label(r.p), grade: r.grade, at: Date.now() }; toast('Following. Entries show here and as alerts while the app is open.'); }
+      saveS(); b.outerHTML = Lab.html(r).match(/<button class="sm" data-follow[^]*?<\/button>/)[0]; this.wireLab();
+    });
+    $$('#labOut [data-res]').forEach(card => card.querySelectorAll('[data-tr]').forEach(row => row.onclick = () => {
+      const r = Lab.last[card.dataset.res], t = r.trades[+row.dataset.tr]; this.show('chart'); Chart.show(r.sym, r.p.tf, t);
+    }));
+  },
+  bind() {
+    $$('nav button').forEach(b => b.onclick = () => this.show(b.dataset.t));
+    $('#chMkt').onchange = () => Chart.show($('#chMkt').value); $('#chTf').onchange = () => Chart.show(null, +$('#chTf').value);
+    $('#lbOne').onclick = () => Lab.go([$('#lbMkt').value]); $('#lbAll').onclick = () => Lab.go(S.sel.slice());
+    $('#rkMkt').onchange = () => Risk.render(); $('#rkStop').oninput = () => Risk.render();
+    $('#rkBal').value = S.balance; $('#rkPct').value = S.riskPct;
+    $('#rkBal').oninput = () => { S.balance = +$('#rkBal').value || 0; saveS(); Risk.render(); };
+    $('#rkPct').oninput = () => { S.riskPct = +$('#rkPct').value || 0; saveS(); Risk.render(); };
+    $('#spMkt').onchange = () => this.spread();
+    $('#spVal').oninput = () => { const s = $('#spMkt').value; S.spreads[s] = +$('#spVal').value; saveS(); };
+    $('#mkSave').onclick = () => { S.sel = $$('#mkList input:checked').map(x => x.value); if (!S.sel.length) return toast('Pick at least one market.'); if (!S.sel.includes(S.mkt)) S.mkt = S.sel[0]; saveS(); this.fill(); toast('Saved.'); };
+    $('#ntOn').onclick = async () => { if (!('Notification' in window)) return toast('Add this page to your Home Screen first, then try again.'); const p = await Notification.requestPermission(); S.notify = p === 'granted'; saveS(); toast(S.notify ? 'Alerts on.' : 'Notifications were not allowed.'); };
+  }
+};
+
+window.addEventListener('error', e => { const b = $('#err'); b.textContent = 'Problem: ' + e.message + ' (tap to hide)'; b.hidden = false; });
+UI.bind(); UI.show('today'); D.start();
+setInterval(() => { if (UI.tab === 'today' && D.status === 'live') Today.render(); }, 120000);
+setInterval(() => { if (UI.tab === 'today') $('#tdSess').innerHTML = Today.sessions(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!D.ws) D.start(); UI.refresh(); } });
+window.FX = { D, App, Today, Chart, Corr, Lab, Alerts, Risk, UI, S, spec, usdPerPoint, pipUSD, sessionOpen, fxWeekendClosed, SESSIONS, candles, CACHE, luck, stats };
+</script>
+</body></html>
