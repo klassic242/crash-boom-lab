@@ -1,0 +1,1171 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="KLA Setups">
+<meta name="theme-color" content="#0b0f14">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>KLA Setup Scanner</title>
+<style>
+:root{--bg:#0b0f14;--card:#111820;--line:#1f2b37;--tx:#e6edf3;--mute:#8b9bab;--up:#2ecc71;--dn:#ff5c5c;--gold:#f5c542;--blue:#5aa9ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:#0b0f14ee;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;flex:1}.dot{width:9px;height:9px;border-radius:50%;background:var(--dn)}.dot.on{background:var(--up)}.dot.wait{background:var(--gold)}
+#status{color:var(--mute);font-size:13px}
+main{padding:12px 12px calc(env(safe-area-inset-bottom) + 80px)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0d131a;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;background:none;border:0;color:var(--mute);padding:12px 0;font-size:13px;font-weight:600}nav button.on{color:var(--gold);box-shadow:inset 0 2px var(--gold)}
+h2{margin:4px 0 10px;font-size:22px}h3{margin:0 0 8px;font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.mute{color:var(--mute)}.up{color:var(--up)}.dn{color:var(--dn)}.big{font-size:19px;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.sb{justify-content:space-between;margin-top:0}
+button{background:#1b2633;color:var(--tx);border:1px solid #2a3a4b;border-radius:10px;padding:10px 14px;font-size:15px}button.pri{background:var(--gold);color:#111;border:0;font-weight:700}button.sm{padding:7px 11px;font-size:13px}
+select,input{background:#0d141b;color:var(--tx);border:1px solid #2a3a4b;border-radius:10px;padding:9px;font-size:16px;width:100%}
+label.f{display:block;flex:1;min-width:130px;font-size:13px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{background:#1b2633;border-radius:20px;padding:3px 9px;font-size:12px}
+.chip.up{background:#12351f;color:var(--up)}.chip.down{background:#3a1616;color:var(--dn)}.chip.follow{background:#2f2a10;color:var(--gold)}
+.chip.g-Strong,.chip.g-Moderate{background:#12351f;color:var(--up)}.chip.g-Weak{background:#2f2a10;color:var(--gold)}.chip.g-Losing,.chip.g-Toofewtrades{background:#3a1616;color:var(--dn)}
+.go{background:#0f2a1a;border:1px solid #1e5a35;color:#9ff0bf;border-radius:10px;padding:8px 10px;margin:8px 0}
+.stop{background:#2a1212;border:1px solid #6a2424;color:#ffc4c4;border-radius:10px;padding:8px 10px;margin:8px 0}.stop ul{margin:4px 0 0 18px;padding:0}
+.warn{color:var(--gold)}.wait{color:var(--gold)}
+.plan{background:#0d141b;border-radius:10px;padding:8px 10px;margin:8px 0}
+.sessrow{display:grid;grid-template-columns:1fr 1fr;gap:6px}.sess{background:#0d141b;border-radius:10px;padding:8px;display:flex;flex-direction:column}.sess.open{background:#10301c}.sess span{font-weight:700;font-size:13px}.sess.open span{color:var(--up)}.sess small{color:var(--mute);font-size:12px}
+#chart{height:58vh;min-height:320px;margin:8px 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 5px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+table.corr td{text-align:center;color:#fff}tr[data-tr]{cursor:pointer}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.kpi{background:#0d141b;border-radius:10px;padding:8px}.kpi .l{font-size:12px;color:var(--mute)}
+.mkopt{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.mkopt input{width:auto}
+#mkList{max-height:45vh;overflow:auto}
+.entry{background:#0d141b;border-radius:10px;padding:8px;margin-bottom:6px}
+details summary{color:var(--blue);margin:8px 0;cursor:pointer}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 70px);background:#1b2633;border:1px solid #2a3a4b;border-radius:12px;padding:10px;opacity:0;pointer-events:none;transition:opacity .3s;z-index:9}#toast.on{opacity:1}
+#err{position:fixed;top:0;left:0;right:0;background:#7a1010;color:#fff;padding:10px;z-index:20;font-size:13px}
+.small{font-size:13px}.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px;font-size:14px}.kv span{color:var(--mute)}
+.plan ul{margin:6px 0 0 18px;padding:0}.plan li{margin:4px 0}.card.inner{background:#0d141b;margin:8px 0}label.chk{display:flex;gap:8px;align-items:center}label.chk input{width:auto}
+tr.hl td{background:#2f2a10}#chart{height:55vh}.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}textarea{width:100%;height:160px;background:#0d141b;color:var(--tx);border:1px solid #2a3a4b;border-radius:10px}
+</style><body>
+<div id="err" hidden onclick="this.hidden=true"></div>
+<header><span id="dot" class="dot"></span><h1>KLA Setup Scanner</h1><span id="status">offline</span></header>
+<main>
+<section class="tab" id="t-sig"><h2>Signals</h2>
+  <p class="mute small" id="sigNote">Connecting…</p>
+  <button class="sm" id="alertBtn">Turn on alerts</button>
+  <div id="sigOut" style="margin-top:10px"></div>
+  <div class="card" id="chartCard" hidden><h3 id="chTitle"></h3><div id="chart"></div><p class="mute small">Gold lines = wick levels (thick = 5+ touches). Blue = counter-trendlines. Arrows = past signals (green won, red lost, yellow open).</p></div>
+  <p class="mute small">Your setups: dip at a wick level with a close back in the drift's direction, a body close through a level, and a counter-trendline break. Crash = buys only, Boom = sells only. Grade = touches on the level + trend (EMA 50) + a trendline at the same price. Signals come on a candle close; this page never places trades.</p></section>
+<section class="tab" id="t-paper" hidden><h2>Paper account</h2>
+  <div id="ppSetup" class="card"><p class="mute" style="margin-top:0">Takes every signal from the Signals tab as a test trade, with compounding: each trade is sized from the balance at that moment.</p>
+    <div class="row"><label class="f">Start balance ($)<input id="ppBal" type="number" step="any" value="100"></label><label class="f">%<input id="ppPct" type="number" step="any" value="8"></label></div>
+    <div class="row"><label class="f">Size each trade so that…<select id="ppMode"><option value="target">the target wins this % of the balance</option><option value="risk">the stop loses this % of the balance</option></select></label></div>
+    <p class="mute small" id="ppEx"></p><button class="pri" id="ppStart">Start paper account</button></div>
+  <div id="ppLive" hidden>
+    <div class="kpis" id="ppKpi"></div><div id="ppNote"></div>
+    <div class="card"><h3>Balance</h3><div id="ppCurve"></div></div>
+    <div class="card"><h3>Change as you go</h3><p class="mute small">Applies from now on. Earlier trades keep their sizing.</p>
+      <div class="row"><label class="f">Set balance to ($)<input id="ppSetBal" type="number" step="any" placeholder="deposit / withdraw"></label><label class="f">New %<input id="ppNewPct" type="number" step="any"></label></div>
+      <div class="row"><label class="f">Sizing<select id="ppNewMode"><option value="">keep</option><option value="target">% gained at target</option><option value="risk">% lost at stop</option></select></label></div>
+      <div class="row"><button class="pri" id="ppApply">Apply</button><button id="ppExport">Export for Claude</button><button id="ppReset">Reset</button></div><textarea id="ppExportTxt" hidden></textarea></div>
+    <div class="card scroll" id="ppTable"></div></div></section>
+<section class="tab" id="t-risk" hidden><h2>Risk test</h2>
+  <div class="card"><p class="mute" style="margin-top:0">Replays every past signal in the loaded history on one compounding balance at 1% to 50%, to see which % grows best without blowing up.</p>
+    <div class="row"><label class="f">Start balance ($)<input id="rkBal" type="number" step="any" value="100"></label><label class="f">Sizing<select id="rkMode"><option value="target">% gained at target</option><option value="risk">% lost at stop</option></select></label></div>
+    <div class="row"><button class="pri" id="rkRun">Run risk test</button></div></div><div id="rkOut"></div></section>
+<section class="tab" id="t-set" hidden><h2>Settings</h2>
+  <div class="card"><div class="row"><label class="f">Timeframe<select id="stTf"><option value="900">M15</option><option value="1800">M30</option><option value="3600">H1</option></select></label><label class="f">Minimum grade<select id="stGrade"><option>C</option><option>B</option><option>B+</option><option>A</option><option>A+</option></select></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" data-setup="dip"> Dip at level</label><label class="chk"><input type="checkbox" data-setup="breakout"> Breakout close</label><label class="chk"><input type="checkbox" data-setup="trendline"> Trendline break</label></div>
+    <div class="row"><label class="f">Close a trade after (candles)<input id="stHold" type="number"></label></div></div>
+  <h3>Markets</h3><p class="mute small">Spread = MT5 Ask − Bid in points, taken off every trade. Check each index's minimum lot in MT5 (Symbol → Specification).</p><div id="stMk"></div>
+  <button class="pri" id="stSave">Save and reload</button></section>
+</main>
+<nav><button data-t="sig" class="on">Signals</button><button data-t="paper">Paper</button><button data-t="risk">Risk test</button><button data-t="set">Settings</button></nav>
+<div id="toast"></div>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>globalThis.self = globalThis.self || globalThis;
+/* Crash & Boom Lab — analytics core.
+   Pure functions, no DOM. Loaded by index.html and by tests (node).
+   Every function works only on data passed in; nothing is fabricated. */
+(function (root) {
+  'use strict';
+
+  // ---------- basic stats ----------
+  const sum = a => a.reduce((s, x) => s + x, 0);
+  const mean = a => (a.length ? sum(a) / a.length : NaN);
+  function median(a) {
+    if (!a.length) return NaN;
+    const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function quantile(a, q) {
+    if (!a.length) return NaN;
+    const s = [...a].sort((x, y) => x - y);
+    const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+    return s[lo] + (s[hi] - s[lo]) * (i - lo);
+  }
+  function stdev(a) {
+    if (a.length < 2) return NaN;
+    const m = mean(a);
+    return Math.sqrt(sum(a.map(x => (x - m) ** 2)) / (a.length - 1));
+  }
+
+  // Wilson score interval for a proportion (95% default).
+  function wilson(k, n, z = 1.96) {
+    if (!n) return { p: NaN, lo: NaN, hi: NaN, n: 0 };
+    const p = k / n, z2 = z * z, d = 1 + z2 / n;
+    const c = (p + z2 / (2 * n)) / d;
+    const h = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / d;
+    return { p, lo: Math.max(0, c - h), hi: Math.min(1, c + h), n, k };
+  }
+
+  // Two-proportion z-test, returns two-sided p-value.
+  function twoPropZ(k1, n1, k2, n2) {
+    if (!n1 || !n2) return { z: NaN, p: NaN };
+    const p = (k1 + k2) / (n1 + n2);
+    const se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2));
+    if (!se) return { z: 0, p: 1 };
+    const z = (k1 / n1 - k2 / n2) / se;
+    return { z, p: 2 * (1 - normCdf(Math.abs(z))) };
+  }
+  function normCdf(x) {
+    // Abramowitz-Stegun 26.2.17
+    const t = 1 / (1 + 0.2316419 * Math.abs(x));
+    const d = 0.3989423 * Math.exp((-x * x) / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return x > 0 ? 1 - p : p;
+  }
+  // Regularized upper incomplete gamma Q(a,x) for chi-square p-values.
+  function gammaln(x) {
+    const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    let y = x, t = x + 5.5; t -= (x + 0.5) * Math.log(t);
+    let s = 1.000000000190015;
+    for (const k of c) s += k / ++y;
+    return -t + Math.log((2.5066282746310005 * s) / x);
+  }
+  function gammaQ(a, x) {
+    if (x <= 0) return 1;
+    if (x < a + 1) { // series for P
+      let ap = a, s = 1 / a, d = s;
+      for (let i = 0; i < 500; i++) { ap++; d *= x / ap; s += d; if (Math.abs(d) < Math.abs(s) * 1e-12) break; }
+      return 1 - s * Math.exp(-x + a * Math.log(x) - gammaln(a));
+    }
+    let b = x + 1 - a, c = 1e300, d = 1 / b, h = d; // continued fraction for Q
+    for (let i = 1; i < 500; i++) {
+      const an = -i * (i - a); b += 2;
+      d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300;
+      c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300;
+      d = 1 / d; const del = d * c; h *= del; if (Math.abs(del - 1) < 1e-12) break;
+    }
+    return Math.exp(-x + a * Math.log(x) - gammaln(a)) * h;
+  }
+  const chiSqP = (chi, df) => (df > 0 ? gammaQ(df / 2, chi / 2) : NaN);
+
+  // ---------- spikes ----------
+  // kind: 'crash' (spikes are down jumps) or 'boom' (up jumps).
+  // A spike is a tick move in the spike direction larger than `mult` x the
+  // median absolute tick move. Returns indices into prices of the spike tick.
+  function kindOf(symbol, name) {
+    const s = (symbol + ' ' + (name || '')).toLowerCase();
+    return s.includes('crash') ? 'crash' : s.includes('boom') ? 'boom' : null;
+  }
+  function detectSpikes(prices, kind, mult = 12) {
+    const n = prices.length;
+    if (n < 50) return { idx: [], threshold: NaN };
+    const diffs = new Array(n - 1);
+    for (let i = 1; i < n; i++) diffs[i - 1] = prices[i] - prices[i - 1];
+    const m = median(diffs.map(Math.abs)) || 1e-9;
+    const thr = m * mult, idx = [];
+    for (let i = 1; i < n; i++) {
+      const d = prices[i] - prices[i - 1];
+      if (kind === 'crash' ? d < -thr : d > thr) idx.push(i);
+    }
+    return { idx, threshold: thr, medianMove: m };
+  }
+
+  // Full spike study over a tick series.
+  function spikeStudy(prices, times, kind, opt = {}) {
+    const mult = opt.mult ?? 12, horizon = opt.horizon ?? 20;
+    const ages = opt.ages ?? [10, 20, 50, 100, 200, 300, 500];
+    const { idx, threshold, medianMove } = detectSpikes(prices, kind, mult);
+    const n = prices.length, out = { n, kind, threshold, medianMove, spikes: idx.length };
+    if (idx.length < 3) return Object.assign(out, { insufficient: true });
+
+    const intervals = [];
+    for (let i = 1; i < idx.length; i++) intervals.push(idx[i] - idx[i - 1]);
+    const mags = idx.map(i => Math.abs(prices[i] - prices[i - 1]));
+    Object.assign(out, {
+      intervals: { count: intervals.length, mean: mean(intervals), median: median(intervals), min: Math.min(...intervals), max: Math.max(...intervals), p10: quantile(intervals, 0.1), p90: quantile(intervals, 0.9), sd: stdev(intervals) },
+      magnitude: { mean: mean(mags), median: median(mags), p90: quantile(mags, 0.9), max: Math.max(...mags), min: Math.min(...mags) },
+      perTickRate: idx.length / (n - 1)
+    });
+
+    // age[i] = ticks since last spike at tick i (only defined after first spike)
+    const age = new Int32Array(n).fill(-1);
+    let last = -1, j = 0;
+    for (let i = 0; i < n; i++) {
+      if (j < idx.length && idx[j] === i) { last = i; j++; age[i] = 0; continue; }
+      if (last >= 0) age[i] = i - last;
+    }
+    const isSpike = new Uint8Array(n); idx.forEach(i => (isSpike[i] = 1));
+    // prefix count of spikes for O(1) "spike within (i, i+h]"
+    const pre = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + isSpike[i];
+    const spikeWithin = (i, h) => pre[Math.min(n, i + h + 1)] - pre[i + 1] > 0;
+
+    // Unconditional: from every eligible tick, spike within next `horizon` ticks?
+    let uk = 0, un = 0;
+    for (let i = idx[0]; i + horizon < n; i++) { un++; if (spikeWithin(i, horizon)) uk++; }
+    out.unconditional = wilson(uk, un);
+    // Theoretical under memoryless (geometric) model with fitted rate
+    const p = 1 / out.intervals.mean;
+    out.memorylessExpect = 1 - (1 - p) ** horizon;
+
+    // Conditional: at ticks where age is exactly k (first time reaching k since last spike)
+    out.conditional = ages.map(k => {
+      let ck = 0, cn = 0;
+      for (let i = 0; i + horizon < n; i++) if (age[i] === k) { cn++; if (spikeWithin(i, horizon)) ck++; }
+      const w = wilson(ck, cn), t = twoPropZ(ck, cn, uk, un);
+      return Object.assign(w, { age: k, pValue: t.p, lift: w.p / out.unconditional.p });
+    });
+
+    // Hazard curve: per-tick spike probability by age bucket
+    const buckets = opt.buckets ?? [1, 5, 10, 20, 50, 100, 200, 400, 800, 1600, 1e9];
+    out.hazard = [];
+    for (let b = 0; b < buckets.length - 1; b++) {
+      let atRisk = 0, hits = 0;
+      for (let i = 1; i < n; i++) {
+        const a = age[i - 1];
+        if (a >= buckets[b] - 1 && a < buckets[b + 1] - 1) { atRisk++; if (isSpike[i]) hits++; }
+      }
+      if (atRisk) out.hazard.push(Object.assign(wilson(hits, atRisk), { from: buckets[b], to: buckets[b + 1] }));
+    }
+
+    // Goodness of fit: intervals vs geometric(p) — chi-square on quantile bins
+    const bins = Math.max(4, Math.min(10, Math.floor(intervals.length / 10)));
+    if (intervals.length >= 40) {
+      const edges = [0];
+      for (let b = 1; b < bins; b++) edges.push(Math.ceil(Math.log(1 - b / bins) / Math.log(1 - p)));
+      edges.push(Infinity);
+      const cdf = x => (x === Infinity ? 1 : 1 - (1 - p) ** x);
+      let chi = 0, used = 0;
+      for (let b = 0; b < bins; b++) {
+        const obs = intervals.filter(v => v > edges[b] && v <= edges[b + 1]).length;
+        const exp = (cdf(edges[b + 1]) - cdf(edges[b])) * intervals.length;
+        if (exp > 0) { chi += (obs - exp) ** 2 / exp; used++; }
+      }
+      out.geometricFit = { chi, df: used - 2, p: chiSqP(chi, used - 2) };
+    }
+
+    // Behaviour around spikes (average path, in units of median move)
+    const W = 20, before = new Array(W).fill(0), after = new Array(W).fill(0); let cnt = 0;
+    for (const s of idx) {
+      if (s - W - 1 < 0 || s + W >= n) continue;
+      cnt++;
+      for (let k = 1; k <= W; k++) {
+        before[W - k] += (prices[s - 1 - k] - prices[s - 1]);
+        after[k - 1] += (prices[s + k] - prices[s]);
+      }
+    }
+    if (cnt) out.around = { count: cnt, before: before.map(x => x / cnt), after: after.map(x => x / cnt) };
+    out.spikeIdx = idx;
+    if (times) out.spikeTimes = idx.map(i => times[i]);
+    return out;
+  }
+
+  // ---------- candles & indicators ----------
+  function candles(prices, times, sec) {
+    const out = [];
+    let cur = null;
+    for (let i = 0; i < prices.length; i++) {
+      const t = Math.floor(times[i] / sec) * sec, p = prices[i];
+      if (!cur || cur.time !== t) { if (cur) out.push(cur); cur = { time: t, open: p, high: p, low: p, close: p, ticks: 1 }; }
+      else { cur.high = Math.max(cur.high, p); cur.low = Math.min(cur.low, p); cur.close = p; cur.ticks++; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function sma(a, n) { const o = new Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
+  function ema(a, n) { const o = new Array(a.length).fill(NaN), k = 2 / (n + 1); let e; for (let i = 0; i < a.length; i++) { e = i === 0 ? a[0] : a[i] * k + e * (1 - k); if (i >= n - 1) o[i] = e; } return o; }
+  function rsi(a, n = 14) {
+    const o = new Array(a.length).fill(NaN); let g = 0, l = 0;
+    for (let i = 1; i < a.length; i++) {
+      const d = a[i] - a[i - 1], up = Math.max(d, 0), dn = Math.max(-d, 0);
+      if (i <= n) { g += up; l += dn; if (i === n) { g /= n; l /= n; o[i] = l ? 100 - 100 / (1 + g / l) : 100; } }
+      else { g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n; o[i] = l ? 100 - 100 / (1 + g / l) : 100; }
+    }
+    return o;
+  }
+  function atr(c, n = 14) {
+    const o = new Array(c.length).fill(NaN); let a;
+    for (let i = 1; i < c.length; i++) {
+      const tr = Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close));
+      if (i < n) a = (a || 0) + tr / n; else a = i === n ? (a + tr / n) : (a * (n - 1) + tr) / n;
+      if (i >= n) o[i] = a;
+    }
+    return o;
+  }
+  function bollinger(a, n = 20, k = 2) {
+    const m = sma(a, n), up = [], lo = [];
+    for (let i = 0; i < a.length; i++) {
+      if (i < n - 1) { up.push(NaN); lo.push(NaN); continue; }
+      const s = stdev(a.slice(i - n + 1, i + 1)); up.push(m[i] + k * s); lo.push(m[i] - k * s);
+    }
+    return { mid: m, up, lo };
+  }
+  function macd(a, f = 12, s = 26, sig = 9) {
+    const ef = ema(a, f), es = ema(a, s), line = a.map((_, i) => ef[i] - es[i]);
+    const start = line.findIndex(x => !isNaN(x));
+    const sg = new Array(a.length).fill(NaN);
+    if (start >= 0) { const e = ema(line.slice(start), sig); e.forEach((v, i) => (sg[start + i] = v)); }
+    return { line, signal: sg, hist: line.map((v, i) => v - sg[i]) };
+  }
+
+  // Market condition from candles (excludes spike candles' effect via median-based measures).
+  function condition(c) {
+    if (c.length < 60) return { label: 'Not enough data' };
+    const cl = c.map(x => x.close), e20 = ema(cl, 20), e50 = ema(cl, 50), at = atr(c, 14), r = rsi(cl, 14);
+    const i = c.length - 1;
+    const atrNow = at[i], atrMed = median(at.slice(-100).filter(x => !isNaN(x)));
+    const slope = (e20[i] - e20[i - 10]) / (atrNow || 1);
+    const highs = c.slice(-30).map(x => x.high), lows = c.slice(-30).map(x => x.low);
+    const range = (Math.max(...highs) - Math.min(...lows)) / (atrNow || 1);
+    let label = 'No clear setup';
+    if (atrNow > atrMed * 1.5) label = 'High volatility';
+    else if (atrNow < atrMed * 0.6) label = 'Low volatility';
+    else if (Math.abs(slope) > 1.5 && Math.sign(e20[i] - e50[i]) === Math.sign(slope)) label = 'Trending';
+    else if (range < 6) label = 'Consolidating';
+    if ((r[i] > 75 && slope < 0.3) || (r[i] < 25 && slope > -0.3)) label = 'Potential reversal';
+    return { label, trend: slope > 0.5 ? 'Up' : slope < -0.5 ? 'Down' : 'Flat', rsi: r[i], atr: atrNow, atrRatio: atrNow / atrMed, slope };
+  }
+
+  // ---------- strategies (tick level, no look-ahead) ----------
+  // Each strategy exposes signal(ctx,i) using only prices[0..i]; entry fills at
+  // prices[i+1] (the next tick), so the signal tick's info is all that is used.
+  // dir: +1 BUY, -1 SELL.  tp/sl in price points from entry. hold in ticks.
+  const STRATS = {
+    drift: {
+      name: 'Drift scalp',
+      about: 'Trades the slow drift between spikes (Crash drifts up → BUY, Boom drifts down → SELL). Enters after `wait` quiet ticks since the last spike, aims for a small target. The spike is the risk.',
+      params: { wait: 5, tp: 1, sl: 3, hold: 60 },
+      prep(ctx) { },
+      signal(ctx, i, p) { return ctx.age[i] >= p.wait ? (ctx.kind === 'crash' ? 1 : -1) : 0; }
+    },
+    due: {
+      name: 'Spike "due" counter',
+      about: 'The popular idea: after `wait` ticks without a spike, enter in the spike direction expecting one soon. Included so the data can confirm or reject it.',
+      params: { wait: 200, tp: 8, sl: 3, hold: 30 },
+      prep() { },
+      signal(ctx, i, p) { return ctx.age[i] === p.wait ? (ctx.kind === 'crash' ? -1 : 1) : 0; }
+    },
+    postspike: {
+      name: 'Post-spike rebound',
+      about: 'Right after a spike, trade the drift resuming (Crash BUY / Boom SELL).',
+      params: { wait: 1, tp: 2, sl: 6, hold: 120 },
+      prep() { },
+      signal(ctx, i, p) { return ctx.age[i] === p.wait ? (ctx.kind === 'crash' ? 1 : -1) : 0; }
+    },
+    emaRsi: {
+      name: 'EMA trend + RSI pullback',
+      about: 'On rolling tick EMAs: with the drift (EMA fast above slow for Crash, below for Boom) and tick-RSI pulled back past a level, enter with the drift.',
+      params: { fast: 50, slow: 200, rsiN: 30, rsiLvl: 40, tp: 2, sl: 4, hold: 120 },
+      prep(ctx, p) { ctx.ef = ema(ctx.prices, p.fast); ctx.es = ema(ctx.prices, p.slow); ctx.r = rsi(ctx.prices, p.rsiN); },
+      signal(ctx, i, p) {
+        if (isNaN(ctx.es[i]) || isNaN(ctx.r[i])) return 0;
+        if (ctx.kind === 'crash' && ctx.ef[i] > ctx.es[i] && ctx.r[i] < p.rsiLvl) return 1;
+        if (ctx.kind === 'boom' && ctx.ef[i] < ctx.es[i] && ctx.r[i] > 100 - p.rsiLvl) return -1;
+        return 0;
+      }
+    }
+  };
+
+  function makeCtx(prices, kind, mult) {
+    const { idx } = detectSpikes(prices, kind, mult);
+    const n = prices.length, age = new Int32Array(n).fill(-1);
+    let last = -1, j = 0;
+    for (let i = 0; i < n; i++) {
+      if (j < idx.length && idx[j] === i) { last = i; j++; age[i] = 0; } else if (last >= 0) age[i] = i - last;
+    }
+    return { prices, kind, age, spikes: idx };
+  }
+
+  // Backtest on ticks [from, to). cost = spread/slippage in points per trade.
+  function backtest(prices, times, kind, key, params, opt = {}) {
+    const S = STRATS[key], p = Object.assign({}, S.params, params);
+    const from = opt.from ?? 0, to = opt.to ?? prices.length, cost = opt.cost ?? 0;
+    const ctx = opt.ctx || makeCtx(prices, kind, opt.mult ?? 12);
+    S.prep(ctx, p);
+    const trades = [];
+    let i = from;
+    while (i < to - 2) {
+      const d = S.signal(ctx, i, p);
+      if (!d) { i++; continue; }
+      const e = i + 1, entry = prices[e];
+      let exitI = -1, outcome = 'expired', pnl = 0;
+      for (let k = e + 1; k < Math.min(to, e + 1 + p.hold); k++) {
+        const move = (prices[k] - entry) * d;
+        // Order matters only if both are hit on the same tick — impossible in one price; check SL first (conservative).
+        if (move <= -p.sl) { exitI = k; outcome = 'stop'; pnl = move; break; }
+        if (move >= p.tp) { exitI = k; outcome = 'target'; pnl = move; break; }
+      }
+      if (exitI < 0) { exitI = Math.min(to - 1, e + p.hold); pnl = (prices[exitI] - entry) * d; }
+      pnl -= cost;
+      trades.push({ dir: d, entryI: e, exitI, entry, exit: prices[exitI], t0: times ? times[e] : e, t1: times ? times[exitI] : exitI, outcome, pnl });
+      i = exitI + 1; // one position at a time
+    }
+    return Object.assign({ trades, params: p, key }, metrics(trades));
+  }
+
+  function metrics(trades) {
+    const n = trades.length;
+    if (!n) return { n: 0 };
+    const wins = trades.filter(t => t.pnl > 0), losses = trades.filter(t => t.pnl <= 0);
+    const gw = sum(wins.map(t => t.pnl)), gl = -sum(losses.map(t => t.pnl));
+    let eq = 0, peak = 0, dd = 0, cw = 0, cl = 0, mcw = 0, mcl = 0; const curve = [];
+    for (const t of trades) {
+      eq += t.pnl; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); curve.push(eq);
+      if (t.pnl > 0) { cw++; cl = 0; } else { cl++; cw = 0; }
+      mcw = Math.max(mcw, cw); mcl = Math.max(mcl, cl);
+    }
+    const pn = trades.map(t => t.pnl), sd = stdev(pn), ev = mean(pn);
+    return {
+      n, wins: wins.length, losses: losses.length, winRate: wilson(wins.length, n),
+      pf: gl ? gw / gl : Infinity, net: eq, ev, evCI: [ev - 1.96 * sd / Math.sqrt(n), ev + 1.96 * sd / Math.sqrt(n)],
+      avgWin: wins.length ? gw / wins.length : 0, avgLoss: losses.length ? -gl / losses.length : 0,
+      maxDD: dd, maxConsecWins: mcw, maxConsecLosses: mcl, sharpePerTrade: sd ? ev / sd : NaN,
+      targets: trades.filter(t => t.outcome === 'target').length, stops: trades.filter(t => t.outcome === 'stop').length,
+      expired: trades.filter(t => t.outcome === 'expired').length, curve
+    };
+  }
+
+  // Break-even win rate for given average win/loss sizes.
+  const breakEven = (tp, sl) => sl / (tp + sl);
+
+  // Chronological walk-forward: grid search on train window, evaluate on next test window.
+  function walkForward(prices, times, kind, key, grid, opt = {}) {
+    const folds = opt.folds ?? 3, trainFrac = opt.trainFrac ?? 0.6, minTrades = opt.minTrades ?? 30;
+    const n = prices.length, ctx = makeCtx(prices, kind, opt.mult ?? 12);
+    const combos = cartesian(grid);
+    const seg = Math.floor(n / (folds + 1)), rows = [], oosTrades = [];
+    // anchored: train [0, k*seg), test [k*seg, (k+1)*seg)
+    for (let f = 1; f <= folds; f++) {
+      const trEnd = f * seg, teEnd = Math.min(n, (f + 1) * seg);
+      let best = null;
+      for (const c of combos) {
+        const r = backtest(prices, times, kind, key, c, { from: 0, to: trEnd, cost: opt.cost, ctx });
+        if (r.n < minTrades) continue;
+        const score = opt.objective === 'winrate' ? r.winRate.lo : r.ev;
+        if (!best || score > best.score) best = { c, score, train: r };
+      }
+      if (!best) { rows.push({ fold: f, insufficient: true }); continue; }
+      const test = backtest(prices, times, kind, key, best.c, { from: trEnd, to: teEnd, cost: opt.cost, ctx });
+      oosTrades.push(...test.trades);
+      rows.push({ fold: f, params: best.c, train: strip(best.train), test: strip(test), trainFrom: times ? times[0] : 0, trainTo: times ? times[trEnd - 1] : trEnd, testTo: times ? times[teEnd - 1] : teEnd });
+    }
+    const oos = metrics(oosTrades);
+    const lastParams = [...rows].reverse().find(r => r.params)?.params || null;
+    // Sensitivity: neighbours of the latest chosen params on the latest test window
+    let sensitivity = [];
+    if (lastParams) {
+      const f = rows.length, trEnd = f * seg, teEnd = Math.min(n, (f + 1) * seg);
+      sensitivity = combos.map(c => { const r = backtest(prices, times, kind, key, c, { from: trEnd, to: teEnd, cost: opt.cost, ctx }); return { params: c, n: r.n, ev: r.ev, winRate: r.n ? r.winRate.p : NaN }; })
+        .filter(r => r.n > 0).sort((a, b) => b.ev - a.ev);
+    }
+    const posShare = sensitivity.length ? sensitivity.filter(r => r.ev > 0).length / sensitivity.length : 0;
+    return { rows, combos: combos.length, oos: strip(oos), grade: grade(oos), lastParams, sensitivity: sensitivity.slice(0, 12), positiveShare: posShare };
+  }
+  const strip = r => { const { trades, curve, ...rest } = r; return rest; };
+  function cartesian(g) {
+    let out = [{}];
+    for (const k of Object.keys(g)) out = out.flatMap(o => g[k].map(v => Object.assign({}, o, { [k]: v })));
+    return out;
+  }
+
+  // Signal grade from out-of-sample evidence only.
+  function grade(oos) {
+    if (!oos || !oos.n) return 'No trade';
+    if (oos.n < 30) return 'Invalid';
+    // Only a positive expected value whose 95% interval stays above zero counts.
+    if (oos.evCI[0] > 0 && oos.pf > 1.3 && oos.n >= 100) return 'Strong';
+    if (oos.evCI[0] > 0) return 'Moderate';
+    if (oos.ev > 0) return 'Weak'; // positive but could be luck: not armed for live signals
+    return 'Invalid';
+  }
+
+  // ---------- wick-to-wick levels & counter-trendlines ----------
+  // Swing wicks: a candle whose high (low) is the highest (lowest) of k candles each side.
+  function swingIdx(c, k = 2, from = 0, to = c.length) {
+    const hi = [], lo = [];
+    for (let i = Math.max(from, k); i < to - k; i++) {
+      let h = true, l = true;
+      for (let j = 1; j <= k; j++) {
+        if (c[i].high < c[i - j].high || c[i].high < c[i + j].high) h = false;
+        if (c[i].low > c[i - j].low || c[i].low > c[i + j].low) l = false;
+      }
+      if (h) hi.push(i); if (l) lo.push(i);
+    }
+    return { hi, lo };
+  }
+  function typicalAtr(c, to = c.length) { const a = atr(c.slice(Math.max(0, to - 300), to), 14).filter(isFinite); return median(a) || 1e-9; }
+
+  // Horizontal levels: wick highs/lows that line up at the same price (within tol).
+  // Uses candles [from, to) only, so it can be rebuilt as time moves forward.
+  function horizontalLevels(c, opt = {}) {
+    const to = opt.to ?? c.length, from = opt.from ?? 0, k = opt.k ?? 2, minT = opt.minTouches ?? 3;
+    const a = opt.atr ?? typicalAtr(c, to), tol = (opt.tol ?? 0.25) * a;
+    const { hi, lo } = swingIdx(c, k, from, to);
+    const pts = hi.map(i => ({ p: c[i].high, i })).concat(lo.map(i => ({ p: c[i].low, i }))).sort((x, y) => x.p - y.p);
+    const cl = [];
+    for (const p of pts) {
+      const L = cl[cl.length - 1];
+      if (L && p.p - L.ref <= tol) { L.m.push(p); L.ref = mean(L.m.map(x => x.p)); } else cl.push({ ref: p.p, m: [p] });
+    }
+    const last = c[to - 1].close;
+    return cl.filter(x => x.m.length >= minT).map(x => {
+      const idx = x.m.map(m => m.i);
+      return { price: x.ref, touches: x.m.length, side: x.ref > last ? 'R' : 'S', firstT: c[Math.min(...idx)].time, lastT: c[Math.max(...idx)].time, lastIdx: Math.max(...idx), tol };
+    });
+  }
+
+  // Trendlines through 2+ swing wicks with at least minTouches wicks on the line and
+  // no candle CLOSE beyond it since its first point. Descending resistance /
+  // ascending support are the "counter-trend" lines on Crash / Boom.
+  function trendLines(c, opt = {}) {
+    const to = opt.to ?? c.length, look = opt.lookback ?? 150, from = Math.max(0, to - look), k = opt.k ?? 2, minT = opt.minTouches ?? 3;
+    const a = opt.atr ?? typicalAtr(c, to), tol = (opt.tol ?? 0.2) * a, out = [];
+    const sw = swingIdx(c, k, from, to);
+    for (const type of ['R', 'S']) {
+      const pts = type === 'R' ? sw.hi : sw.lo, val = i => (type === 'R' ? c[i].high : c[i].low), cand = [];
+      for (let p = 0; p < pts.length; p++) for (let q = p + 1; q < pts.length; q++) {
+        const i = pts[p], j = pts[q]; if (j - i < 3) continue;
+        const m = (val(j) - val(i)) / (j - i), f = t => val(i) + m * (t - i);
+        if (Math.abs(m) < 0.02 * a) continue; // flat lines are horizontal levels
+        let touches = 0, lastTouch = i;
+        for (const r of pts) if (r >= i && Math.abs(val(r) - f(r)) <= tol) { touches++; lastTouch = r; }
+        if (touches < minT) continue;
+        let ok = true;
+        for (let t = i; t < to; t++) if (type === 'R' ? c[t].close > f(t) + tol : c[t].close < f(t) - tol) { ok = false; break; }
+        if (ok) cand.push({ type, i, m, p0: val(i), touches, lastTouch, tol, slope: m > 0 ? 'ascending' : 'descending' });
+      }
+      cand.sort((x, y) => y.touches - x.touches || y.lastTouch - x.lastTouch);
+      const kept = [];
+      for (const L of cand) {
+        const v = L.p0 + L.m * (to - 1 - L.i);
+        if (kept.some(K => Math.abs(K.p0 + K.m * (to - 1 - K.i) - v) <= 2 * tol)) continue;
+        kept.push(L); if (kept.length >= (opt.max ?? 3)) break;
+      }
+      out.push(...kept);
+    }
+    return out.map(L => Object.assign(L, { at: t => L.p0 + L.m * (t - L.i), t0: c[L.i].time }));
+  }
+
+  // Does price respect the lines more than lines that mean nothing?
+  // Walks forward through the test half, rebuilding lines from past candles only.
+  // An "approach" = a candle's wick enters the line's band after the previous
+  // candle stayed outside it. Held = price moves `R` x ATR away on the original
+  // side before any candle CLOSES through the line (within N candles). Broke =
+  // the close-through came first. Placebo = the same lines shifted up/down by
+  // 1.5–4 ATR (same slope, same market, same moment).
+  function respectTest(c, opt = {}) {
+    const type = opt.type || 'h', N = opt.horizon ?? 12, R = opt.reward ?? 1, step = opt.rebuild ?? (type === 'h' ? 10 : 5);
+    const start = Math.max(60, Math.floor(c.length * (opt.trainFrac ?? 0.5)));
+    let seed = opt.seed ?? 7; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const res = { real: { held: 0, broke: 0 }, placebo: { held: 0, broke: 0 }, lines: 0 };
+    let lines = [], placebo = [], a = 1;
+    for (let j = start; j < c.length - 1; j++) {
+      if ((j - start) % step === 0) {
+        a = typicalAtr(c, j);
+        const base = type === 'h'
+          ? horizontalLevels(c, { to: j, atr: a, tol: opt.tol, minTouches: opt.minTouches }).map(L => ({ f: () => L.price, tol: L.tol }))
+          : trendLines(c, { to: j, atr: a, tol: opt.tol, minTouches: opt.minTouches }).map(L => ({ f: L.at, tol: L.tol }));
+        lines = base; res.lines += base.length;
+        placebo = base.flatMap(L => [0, 1].map(() => { const off = (rnd() < 0.5 ? -1 : 1) * (1.5 + 2.5 * rnd()) * a; return { f: t => L.f(t) + off, tol: L.tol }; }));
+      }
+      const seen = { real: new Set(), placebo: new Set() };
+      for (const [grp, set] of [['real', lines], ['placebo', placebo]]) for (const L of set) {
+        const f0 = L.f(j - 1), f1 = L.f(j), tol = L.tol;
+        const prevOutside = c[j - 1].low > f0 + tol || c[j - 1].high < f0 - tol;
+        const enters = c[j].low <= f1 + tol && c[j].high >= f1 - tol;
+        if (!prevOutside || !enters) continue;
+        const key = Math.round(f1 / Math.max(tol, 1e-9)); if (seen[grp].has(key)) continue; seen[grp].add(key);
+        const s = c[j - 1].close > f0 ? 1 : -1; let out = null;
+        for (let t = j; t < Math.min(c.length, j + N); t++) {
+          const f = L.f(t);
+          if (s > 0 ? c[t].close < f - tol : c[t].close > f + tol) { out = 'broke'; break; }
+          if (s > 0 ? c[t].high >= f + R * a : c[t].low <= f - R * a) { out = 'held'; break; }
+        }
+        if (out) res[grp][out]++;
+      }
+    }
+    for (const g of ['real', 'placebo']) { const x = res[g]; x.n = x.held + x.broke; Object.assign(x, wilson(x.held, x.n)); }
+    const z = twoPropZ(res.real.held, res.real.n, res.placebo.held, res.placebo.n);
+    res.pValue = z.p; res.edge = res.real.p - res.placebo.p; res.testCandles = c.length - start;
+    res.verdict = res.real.n < 30 ? 'Not enough touches to judge' : (z.p < 0.05 && res.edge > 0) ? 'Lines hold more than chance' : (z.p < 0.05 && res.edge < 0) ? 'Lines hold LESS than chance' : 'No difference from chance';
+    return res;
+  }
+
+  // ---------- consolidation ("squeeze") and breakout runs ----------
+  // Squeeze at candle i: the last `len` candles fit in a box no taller than
+  // `box` x the long-run ATR, and short ATR has contracted below `contract` x long ATR.
+  function squeezeAt(c, i, opt = {}) {
+    const len = opt.len ?? 20, box = opt.box ?? 4, contract = opt.contract ?? 0.75;
+    if (i < Math.max(len, 120)) return null;
+    let hi = -Infinity, lo = Infinity;
+    for (let t = i - len + 1; t <= i; t++) { hi = Math.max(hi, c[t].high); lo = Math.min(lo, c[t].low); }
+    const aLong = typicalAtr(c, i + 1), aShort = median(atr(c.slice(i - len - 14, i + 1), 14).filter(isFinite));
+    const ok = (hi - lo) <= box * aLong && aShort <= contract * aLong;
+    return { ok, hi, lo, height: (hi - lo) / aLong, contraction: aShort / aLong, atr: aLong };
+  }
+  // For every breakout (candle BODY closes above the prior `len`-candle high),
+  // measure what happened next: did price run `target` ATR up before falling
+  // `risk` ATR below the entry close? Splits squeeze breakouts from ordinary ones.
+  function breakoutStudy(c, opt = {}) {
+    const len = opt.len ?? 20, N = opt.horizon ?? 30, target = opt.target ?? 3, risk = opt.risk ?? 1, dir = opt.dir ?? 1;
+    const groups = { squeeze: [], plain: [] };
+    for (let i = Math.max(len, 121); i < c.length - 1; i++) {
+      let hi = -Infinity, lo = Infinity;
+      for (let t = i - len; t < i; t++) { hi = Math.max(hi, c[t].high); lo = Math.min(lo, c[t].low); }
+      const brk = dir > 0 ? c[i].close > hi && c[i].open <= hi : c[i].close < lo && c[i].open >= lo;
+      if (!brk) continue;
+      const sq = squeezeAt(c, i - 1, opt), a = sq ? sq.atr : typicalAtr(c, i), e = c[i].close;
+      let out = 'neither', run = 0, worst = 0;
+      for (let t = i + 1; t < Math.min(c.length, i + 1 + N); t++) {
+        const up = dir > 0 ? (c[t].high - e) / a : (e - c[t].low) / a, dn = dir > 0 ? (e - c[t].low) / a : (c[t].high - e) / a;
+        worst = Math.max(worst, dn);
+        if (dn >= risk) { out = 'failed'; break; } // checked first: conservative
+        run = Math.max(run, up);
+        if (up >= target) { out = 'ran'; break; }
+      }
+      (sq && sq.ok ? groups.squeeze : groups.plain).push({ i, time: c[i].time, out, run, worst });
+    }
+    const sum = g => { const d = g.filter(x => x.out !== 'neither'); const k = d.filter(x => x.out === 'ran').length; return Object.assign(wilson(k, d.length), { breakouts: g.length, medianRun: median(g.map(x => x.run)) }); };
+    const s = sum(groups.squeeze), p = sum(groups.plain), z = twoPropZ(s.k || 0, s.n, p.k || 0, p.n);
+    const be = risk / (target + risk);
+    return { squeeze: s, plain: p, pValue: z.p, breakEven: be, recent: groups.squeeze.slice(-5),
+      verdict: s.n < 20 ? 'Not enough squeeze breakouts yet' : z.p < 0.05 && s.p > p.p ? 'Squeeze breakouts run more often than ordinary breakouts' : 'Squeezes give no extra edge over ordinary breakouts' };
+  }
+
+  // ---------- level strategies on candles, with risk-based sizing in dollars ----------
+  // Walks forward candle by candle. Levels/trendlines are rebuilt every `rebuild` candles
+  // from candles that have already closed. A signal on candle j fills at candle j+1's open.
+  // Stop is checked before target inside a candle (conservative). If a candle drops more
+  // than 1 ATR through the stop (a spike), the fill is the candle's extreme, not the stop.
+  // opt: setups ['dip','breakout','trendline'], dir (+1 Crash buys / -1 Boom sells),
+  //      balance, riskPct, pv ($ per point per lot), minLot, lotStep, maxHold, minGrade
+  function levelStrategyScan(c, opt = {}) {
+    const d = opt.dir ?? 1, setups = opt.setups ?? ['dip', 'breakout', 'trendline'], step = opt.rebuild ?? 5;
+    const pv = opt.pv ?? 1, minLot = opt.minLot ?? 0.2, lotStep = opt.lotStep ?? 0.01, maxHold = opt.maxHold ?? 48;
+    const order = ['C', 'B', 'B+', 'A', 'A+'], minG = order.indexOf(opt.minGrade ?? 'C');
+    const start = Math.max(150, opt.from ?? 150), end = Math.min(c.length - 1, opt.to ?? c.length - 1);
+    let bal = opt.balance ?? 1000, peak = bal, maxDD = 0, levels = [], lines = [], a = 1, pos = null, skipped = 0;
+    const trades = [], curve = [], ema50 = ema(c.map(x => x.close), 50);
+    const grade = (L, extra) => {
+      let n = extra || 0;
+      if (L.touches >= 5) n++; if (L.touches >= 8) n++;
+      if (ema50[jNow] && ema50[jNow - 5] && (ema50[jNow] - ema50[jNow - 5]) * d > 0) n++;
+      if (lines.some(T => Math.abs(T.at(jNow) - L.price) <= 2 * L.tol)) n++;
+      return n >= 4 ? 'A+' : n === 3 ? 'A' : n === 2 ? 'B+' : n === 1 ? 'B' : 'C';
+    };
+    let jNow = start;
+    const nextBeyond = (p) => levels.filter(L => (L.price - p) * d >= a).sort((x, y) => (x.price - y.price) * d)[0];
+    for (let j = start; j < end; j++) {
+      jNow = j;
+      if (j === start || (opt.rebuildFn ? opt.rebuildFn(j) : j % step === 0)) { const mc = opt.cache && opt.cache[j]; if (mc) ({ a, levels, lines } = mc); else { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { from: opt.levelLook ? Math.max(0, j + 1 - opt.levelLook) : 0, to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); lines = trendLines(c, { to: j + 1, atr: a, tol: opt.tol, minTouches: opt.minTouches }); if (opt.cache) opt.cache[j] = { a, levels, lines }; } }
+      // manage open position on candle j
+      if (pos && j > pos.i) {
+        const k = c[j], lowSide = d > 0 ? k.low : k.high, highSide = d > 0 ? k.high : k.low;
+        let exit = null, why = '';
+        if ((lowSide - pos.stop) * d <= 0) { const gap = (pos.stop - lowSide) * d; exit = gap > a ? lowSide : pos.stop; why = gap > a ? 'spike through stop' : 'stop'; }
+        else if ((highSide - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
+        else if (j - pos.i >= maxHold) { exit = k.close; why = 'time'; }
+        if (exit != null) {
+          const pts = (exit - pos.entry) * d - (opt.cost || 0), usd = pts * pos.lot * pv; bal += usd;
+          trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / Math.max(1e-9, Math.abs(pos.entry - pos.stop)), balAfter: bal, t1: k.time }));
+          pos = null; peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
+          if (bal <= 0) { bal = 0; curve.push({ time: k.time, value: bal }); break; }
+        }
+      }
+      curve.push({ time: c[j].time, value: bal });
+      if (pos || j + 1 >= (opt.live ? c.length : end)) continue; // live mode: a signal on the last closed candle enters on the forming one
+      // look for a new setup on the candle that just closed (j)
+      const k = c[j], p = c[j - 1]; let sig = null;
+      if (setups.includes('dip')) for (const L of levels) {
+        const touched = d > 0 ? k.low <= L.price + L.tol : k.high >= L.price - L.tol;
+        const heldClose = (k.close - L.price) * d > 0 && (p.close - L.price) * d > 0;
+        if (touched && heldClose) { const tp = nextBeyond(L.price); sig = { type: 'Dip at level', L, stop: L.price - d * (L.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade(L, 0) }; break; }
+      }
+      if (!sig && setups.includes('breakout')) for (const L of levels) {
+        if ((p.close - L.price) * d <= 0 && (k.close - L.price) * d > 0 && (k.close - k.open) * d > 0) { const tp = nextBeyond(L.price); sig = { type: 'Breakout close', L, stop: L.price - d * (L.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade(L, 0) }; break; }
+      }
+      if (!sig && setups.includes('trendline')) for (const T of lines) {
+        if (T.type !== (d > 0 ? 'R' : 'S')) continue;
+        const v0 = T.at(j - 1), v1 = T.at(j);
+        if ((p.close - v0) * d <= 0 && (k.close - v1) * d > T.tol) { const tp = nextBeyond(v1); sig = { type: 'Trendline break', L: { price: v1, tol: T.tol, touches: T.touches }, stop: v1 - d * (T.tol + 0.5 * a), tp: tp ? tp.price - d * tp.tol : null, g: grade({ price: v1, tol: T.tol, touches: T.touches }, 1) }; break; }
+      }
+      if (!sig) continue;
+      if (opt.skipFn && opt.skipFn(j)) continue;
+      const entry = c[j + 1].open;
+      if (opt.slPts > 0) sig.stop = entry - d * opt.slPts;
+      if (opt.tpPts > 0) sig.tp = entry + d * opt.tpPts;
+      if (sig.tp == null) sig.tp = entry + d * 2 * a;
+      if ((entry - sig.stop) * d <= 0 || (sig.tp - entry) * d <= 0) continue; // price already past stop/target at the open
+      if (order.indexOf(sig.g) < minG) continue;
+      const risk = (entry - sig.stop) * d;
+      let lot = opt.lotFn ? opt.lotFn(bal, risk, Math.abs(sig.tp - entry)) : bal * (opt.riskPct ?? 2) / 100 / (risk * pv);
+      lot = Math.floor(lot / lotStep + 1e-9) * lotStep; if (opt.maxLot) lot = Math.min(lot, opt.maxLot);
+      if (lot < minLot) { skipped++; continue; }
+      pos = { i: j + 1, t0: c[j + 1].time, type: sig.type, grade: sig.g, level: sig.L.price, entry, stop: sig.stop, tp: sig.tp, lot: +lot.toFixed(4), balBefore: bal };
+    }
+    const m = metrics(trades.map(t => ({ pnl: t.usd })));
+    return Object.assign(m, { open: pos, trades, equity: curve, endBalance: bal, startBalance: opt.balance ?? 1000, maxDDPct: maxDD, skippedTooSmall: skipped, blown: bal <= 0 });
+  }
+
+  // ---------- odds meter ----------
+  // Empirical: from candles before index k only, if you had entered at each past close,
+  // how often did price reach +tp before -sl (stop checked first) within maxHold candles?
+  function hitOdds(c, k, dir, tp, sl, opt = {}) {
+    const hold = opt.maxHold ?? 48, look = opt.lookback ?? 1000;
+    let win = 0, loss = 0, open = 0;
+    for (let j = Math.max(1, k - look); j <= k - 1; j++) {
+      const e = c[j].close; let out = 0;
+      for (let t = j + 1; t <= Math.min(k, j + hold); t++) {
+        const lo = dir > 0 ? (c[t].low - e) * dir : (c[t].high - e) * dir, hi = dir > 0 ? (c[t].high - e) * dir : (c[t].low - e) * dir;
+        if (lo <= -sl) { out = -1; break; }
+        if (hi >= tp) { out = 1; break; }
+      }
+      if (out > 0) win++; else if (out < 0) loss++; else open++;
+    }
+    const w = wilson(win, win + loss), be = sl / (tp + sl);
+    return Object.assign(w, { wins: win, losses: loss, unresolved: open, breakEven: be, evPts: (win + loss) ? w.p * tp - (1 - w.p) * sl : NaN });
+  }
+  // Theoretical for Crash/Boom drift trades: chance the drift covers `pts` before the
+  // next spike, if spikes have no memory. Needs the per-tick spike rate and drift per tick.
+  function driftOdds(prices, kind, pts, mult = 12) {
+    const st = detectSpikes(prices, kind, mult); if (st.idx.length < 5) return null;
+    const isS = new Set(st.idx); let sum = 0, n = 0;
+    for (let i = 1; i < prices.length; i++) if (!isS.has(i)) { sum += prices[i] - prices[i - 1]; n++; }
+    const drift = Math.abs(sum / n), rate = st.idx.length / (prices.length - 1);
+    if (!(drift > 0)) return null;
+    const ticks = pts / drift;
+    return { p: Math.pow(1 - rate, ticks), ticks, drift, rate, avgGap: 1 / rate };
+  }
+
+  // ---------- candle pattern strategies (price action) ----------
+  // Patterns on the candle that just closed; entry at the next candle's open.
+  // Stop = slAtr x ATR beyond entry, target = rr x stop distance. Optional: only at a wick level.
+  function patternScan(c, opt = {}) {
+    const d = opt.dir ?? 1, pat = opt.pattern ?? 'engulf', slAtr = opt.slAtr ?? 1, rr = opt.rr ?? 1, hold = opt.maxHold ?? 24, m = opt.momentum ?? 3;
+    const pv = opt.pv ?? 1, minLot = opt.minLot ?? 0.2, lotStep = opt.lotStep ?? 0.01;
+    const start = Math.max(150, opt.from ?? 150), end = Math.min(c.length - 1, opt.to ?? c.length - 1);
+    let bal = opt.balance ?? 1000, pos = null, levels = [], a = 1, skipped = 0; const trades = [];
+    for (let j = start; j < end; j++) {
+      if (j === start || j % 10 === 0) { const mc = opt.cache && opt.cache['p' + j]; if (mc) ({ a, levels } = mc); else { a = typicalAtr(c, j + 1); levels = horizontalLevels(c, { to: j + 1, atr: a, minTouches: opt.minTouches ?? 3, tol: opt.tol }); if (opt.cache) opt.cache['p' + j] = { a, levels }; } }
+      if (pos && j > pos.i) {
+        const k = c[j], lo = d > 0 ? k.low : k.high, hi = d > 0 ? k.high : k.low; let exit = null, why = '';
+        if ((lo - pos.stop) * d <= 0) { const gap = (pos.stop - lo) * d; exit = gap > a ? lo : pos.stop; why = gap > a ? 'spike through stop' : 'stop'; }
+        else if ((hi - pos.tp) * d >= 0) { exit = pos.tp; why = 'target'; }
+        else if (j - pos.i >= hold) { exit = k.close; why = 'time'; }
+        if (exit != null) { const pts = (exit - pos.entry) * d - (opt.cost || 0), usd = pts * pos.lot * pv; bal += usd; trades.push(Object.assign(pos, { exitI: j, exit, pts, usd, why, R: pts / pos.risk, balAfter: bal, t1: k.time })); pos = null; if (bal <= 0) break; }
+      }
+      if (pos || j + 1 >= (opt.live ? c.length : end)) continue; // live mode: a signal on the last closed candle enters on the forming one
+      const k = c[j], p = c[j - 1], body = Math.abs(k.close - k.open), range = k.high - k.low || 1e-9;
+      let ok = false;
+      if (pat === 'engulf') ok = (k.close - k.open) * d > 0 && (p.close - p.open) * d < 0 && (k.close - p.open) * d >= 0 && (k.open - p.close) * d <= 0;
+      else if (pat === 'pin') { const tail = d > 0 ? Math.min(k.open, k.close) - k.low : k.high - Math.max(k.open, k.close); ok = tail >= 2 * body && tail >= 0.6 * range && (d > 0 ? k.close >= k.low + range / 2 : k.close <= k.high - range / 2); }
+      else if (pat === 'momentum') { ok = true; for (let q = 0; q < m; q++) if ((c[j - q].close - c[j - q].open) * d <= 0) { ok = false; break; } }
+      if (!ok) continue;
+      if (opt.atLevel && !levels.some(L => Math.abs((d > 0 ? k.low : k.high) - L.price) <= L.tol)) continue;
+      if (opt.skipFn && opt.skipFn(j)) continue;
+      const entry = c[j + 1].open, risk = opt.slPts > 0 ? opt.slPts : slAtr * a, tpDist = opt.tpPts > 0 ? opt.tpPts : rr * risk;
+      let lot = opt.lotFn ? opt.lotFn(bal, risk, tpDist) : bal * (opt.riskPct ?? 2) / 100 / (risk * pv);
+      lot = Math.floor(lot / lotStep + 1e-9) * lotStep; if (opt.maxLot) lot = Math.min(lot, opt.maxLot);
+      if (lot < minLot) { skipped++; continue; }
+      pos = { i: j + 1, t0: c[j + 1].time, type: pat + (opt.atLevel ? ' at level' : ''), grade: '', entry, stop: entry - d * risk, tp: entry + d * tpDist, risk, lot: +lot.toFixed(4), balBefore: bal };
+    }
+    const mm = metrics(trades.map(t => ({ pnl: t.usd })));
+    return Object.assign(mm, { open: pos, trades, endBalance: bal, startBalance: opt.balance ?? 1000, skippedTooSmall: skipped });
+  }
+
+  const api = { patternScan, hitOdds, driftOdds, levelStrategyScan, squeezeAt, breakoutStudy, swingIdx, horizontalLevels, trendLines, respectTest, typicalAtr, mean, median, quantile, stdev, wilson, twoPropZ, chiSqP, kindOf, detectSpikes, spikeStudy, candles, sma, ema, rsi, atr, bollinger, macd, condition, STRATS, makeCtx, backtest, metrics, breakEven, walkForward, cartesian, grade };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
+})(typeof self !== 'undefined' ? self : this);
+</script>
+<script>'use strict';
+/* KLA Setup Scanner — one-file iPhone web app for Crash 300 / 500 / 1000 and Boom 900.
+   Finds Sanchy's setups (dip at a wick level, breakout close, counter-trendline break),
+   grades them, and runs a paper account on every signal with compounding.
+   Prices: Deriv's public feed (no login, no keys). It never places real trades. */
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const fmt = (x, d = 2) => (x == null || !isFinite(x)) ? '–' : (+x).toFixed(d);
+const money = x => (x == null || !isFinite(x)) ? '–' : (x < 0 ? '−$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (x, d = 0) => (x == null || !isFinite(x)) ? '–' : (x * 100).toFixed(d) + '%';
+const KEY = 'cbs.';                       // own storage: never touches the other apps' data
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(KEY + k)); return v == null ? d : v; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) { } };
+const tstr = t => new Date(t * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const hm = t => new Date(t * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 4000); }
+window.addEventListener('error', e => { const b = $('#err'); b.textContent = 'Error: ' + (e.message || e); b.hidden = false; });
+
+const MK = [
+  { k: 'C300', label: 'Crash 300', re: /^crash 300/i, dir: 1 },
+  { k: 'C500', label: 'Crash 500', re: /^crash 500/i, dir: 1 },
+  { k: 'C1000', label: 'Crash 1000', re: /^crash 1000/i, dir: 1 },
+  { k: 'B900', label: 'Boom 900', re: /^boom 900/i, dir: -1 }
+];
+const TF = { 900: 'M15', 1800: 'M30', 3600: 'H1' };
+const GRADES = ['C', 'B', 'B+', 'A', 'A+'];
+const DEF = { tf: 1800, minGrade: 'B+', setups: ['dip', 'breakout', 'trendline'], maxHold: 48, alerts: false, mk: {} };
+for (const m of MK) DEF.mk[m.k] = { on: true, spread: 0, minLot: 0.2, maxLot: 0, pv: 1 };
+const S = Object.assign({}, DEF, load('settings', {}));
+S.mk = Object.assign({}, DEF.mk, S.mk || {}); for (const m of MK) S.mk[m.k] = Object.assign({}, DEF.mk[m.k], S.mk[m.k]);
+const saveS = () => save('settings', S);
+let P = load('paper', null);           // paper account: { start, bal, mode, pct, ev: [] }
+const saveP = () => save('paper', P);
+const alerted = new Set(load('alerted', []));
+
+// ---------------- Deriv connection ----------------
+const ENDPOINTS = ['wss://api.derivws.com/trading/v1/options/ws/public', 'wss://ws.derivws.com/websockets/v3?app_id=1089'];
+const symOf = x => x.symbol || x.underlying_symbol;
+const nameOf = x => x.display_name || x.underlying_symbol_name || symOf(x) || '';
+const D = {
+  ws: null, id: 1, pending: new Map(), status: 'offline', retry: 0, ep: 0,
+  setStatus(s) { this.status = s; $('#dot').className = 'dot ' + (s === 'live' ? 'on' : s === 'offline' ? '' : 'wait'); $('#status').textContent = s; },
+  start() {
+    if (this.ws) return;
+    const url = ENDPOINTS[this.ep % ENDPOINTS.length]; this.setStatus('connecting');
+    let ws; try { ws = new WebSocket(url); } catch (e) { return this.later(); }
+    const to = setTimeout(() => { try { ws.close(); } catch (e) { } }, 10000);
+    ws.onopen = async () => {
+      this.ws = ws;
+      try {
+        const r = await this.send({ active_symbols: 'brief' }), list = r.active_symbols || [];
+        if (!list.some(x => /crash|boom/i.test(nameOf(x)))) throw new Error('no Crash/Boom on this endpoint');
+        clearTimeout(to); this.retry = 0; this.setStatus('live'); App.onSymbols(list);
+      } catch (e) { clearTimeout(to); try { ws.close(); } catch (x) { } }
+    };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } const p = this.pending.get(m.req_id); if (p) { this.pending.delete(m.req_id); m.error ? p.rej(new Error(m.error.message || m.error.code)) : p.res(m); } };
+    ws.onclose = () => { clearTimeout(to); if (this.ws === ws) this.ws = null; for (const [, p] of this.pending) p.rej(new Error('connection closed')); this.pending.clear(); if (this.status !== 'live') this.ep++; this.setStatus('reconnecting'); this.later(); };
+  },
+  later() { const d = Math.min(30000, 1000 * 2 ** this.retry++); clearTimeout(this.rt); this.rt = setTimeout(() => this.start(), d); },
+  send(req) {
+    return new Promise((res, rej) => {
+      if (!this.ws || this.ws.readyState !== 1) return rej(new Error('not connected'));
+      const id = this.id++; const t = setTimeout(() => { if (this.pending.delete(id)) rej(new Error('Deriv did not answer')); }, 20000);
+      this.pending.set(id, { res: v => { clearTimeout(t); res(v); }, rej: e => { clearTimeout(t); rej(e); } });
+      this.ws.send(JSON.stringify(Object.assign({}, req, { req_id: id })));
+    });
+  }
+};
+setInterval(() => { if (D.ws && D.ws.readyState === 1) D.send({ ping: 1 }).catch(() => { }); }, 30000);
+const toCandle = x => ({ time: +x.epoch, open: +x.open, high: +x.high, low: +x.low, close: +x.close });
+
+// ---------------- scanning ----------------
+// One scan per market over all loaded candles. Lot-free: the paper account sizes every trade later,
+// so the same signals can be replayed at any balance or risk.
+function scan(m) {
+  const c = m.c, g = S.tf, sp = S.mk[m.k];
+  if (c.length < 300) { m.res = null; return; }
+  const r = Core.levelStrategyScan(c, {
+    dir: m.dir, setups: S.setups, balance: 1e9, riskPct: 1, pv: 1, minLot: 0, lotStep: 1e-9, maxHold: S.maxHold,
+    minGrade: S.minGrade, cost: +sp.spread || 0, live: true, levelLook: 600, from: 150,
+    rebuildFn: j => Math.floor(c[j].time / g) % 5 === 0, cache: m.cache
+  });
+  const map = t => ({ mk: m.k, label: m.label, dir: m.dir, t0: t.t0, t1: t.t1, entry: t.entry, stop: t.stop, tp: t.tp, exit: t.exit, pts: t.pts, why: t.why, grade: t.grade, type: t.type, riskPts: Math.abs(t.entry - t.stop), tpPts: Math.abs(t.tp - t.entry) });
+  m.trades = r.trades.map(map);
+  m.open = r.open ? Object.assign(map(r.open), { open: true, isNew: r.open.i === c.length - 1 }) : null;
+  m.res = r;
+  // levels/lines on the candles that have closed, for the watch list and the chart
+  const to = c.length - 1, a = Core.typicalAtr(c, to);
+  m.levels = Core.horizontalLevels(c, { from: Math.max(0, to - 600), to, atr: a });
+  m.lines = Core.trendLines(c, { to, atr: a });
+  m.atr = a;
+}
+
+// Paper account / risk test: replays the signals of several markets in time order
+// with one shared balance. Lot = balance × % ÷ (stop or target distance × $ per point).
+function replay(trs, cfg) {
+  cfg = Object.assign({}, cfg, { from: cfg.from ?? cfg.start ?? 0 });
+  const g = S.tf, evs = [];
+  for (const tr of trs) { if (tr.t0 < cfg.from || (cfg.to && tr.t0 >= cfg.to)) continue; evs.push({ t: tr.t0, k: 1, tr }); if (!tr.open) evs.push({ t: tr.t1 + g - 1, k: 0, tr }); }
+  for (const e of cfg.ev || []) evs.push({ t: e.t, k: -1, e });
+  evs.sort((x, y) => x.t - y.t || x.k - y.k);
+  let bal = cfg.bal, p = cfg.pct, mode = cfg.mode, peak = bal, maxDD = 0, wins = 0, losses = 0, streak = 0, worst = 0, forced = 0, blown = false, gross = { w: 0, l: 0 };
+  const out = [], X = new Map(), curve = [{ time: cfg.from, value: bal }];
+  for (const ev of evs) {
+    if (ev.k === -1) { if (ev.e.bal != null) { bal = ev.e.bal; peak = bal; blown = bal <= 0; } if (ev.e.pct != null) p = ev.e.pct; if (ev.e.mode) mode = ev.e.mode; curve.push({ time: ev.t, value: bal }); continue; }
+    const tr = ev.tr, sp = S.mk[tr.mk];
+    if (ev.k === 1) {
+      if (blown || bal <= 0) continue;
+      const base = mode === 'risk' ? tr.riskPts : tr.tpPts;
+      let lot = Math.floor(bal * p / 100 / (base * sp.pv) * 100 + 1e-9) / 100, f = false;
+      if (lot < sp.minLot) { lot = sp.minLot; f = true; forced++; }
+      if (sp.maxLot > 0 && lot > sp.maxLot) lot = sp.maxLot;
+      const x = Object.assign({}, tr, { lot, balBefore: bal, forced: f, atStop: -(tr.riskPts + (+sp.spread || 0)) * lot * sp.pv, atTarget: (tr.tpPts - (+sp.spread || 0)) * lot * sp.pv });
+      X.set(tr, x); out.push(x); continue;
+    }
+    const x = X.get(tr); if (!x) continue;
+    x.usd = x.pts * x.lot * sp.pv; bal += x.usd; x.balAfter = bal;
+    if (x.usd > 0) { wins++; gross.w += x.usd; streak = 0; } else { losses++; gross.l -= x.usd; streak++; worst = Math.max(worst, streak); }
+    if (bal <= 0) { bal = 0; blown = true; }
+    peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
+    curve.push({ time: ev.t, value: +bal.toFixed(2) });
+  }
+  return { bal, start: cfg.bal, trades: out, open: out.filter(x => x.open), wins, losses, maxDD, worst, forced, blown, pf: gross.l ? gross.w / gross.l : (gross.w ? Infinity : NaN), curve, pct: p, mode };
+}
+const allTrades = (withOpen = true) => App.mk.filter(m => S.mk[m.k].on && m.trades).flatMap(m => withOpen && m.open ? [...m.trades, m.open] : m.trades);
+
+// ---------------- the app ----------------
+const App = {
+  mk: MK.map(m => Object.assign({}, m, { sym: null, c: [], cache: {}, trades: null, open: null })),
+  tab: 'sig', chartMk: 'C300', loaded: false,
+  init() {
+    $$('nav button').forEach(b => b.onclick = () => this.show(b.dataset.t));
+    $('#alertBtn').onclick = () => this.enableAlerts();
+    this.settingsUI(); this.paperUI(); this.riskUI();
+    D.start();
+    setInterval(() => this.poll(), 15000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.poll(); });
+    this.render();
+  },
+  show(t) { this.tab = t; $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.tab').forEach(s => s.hidden = s.id !== 't-' + t); this.render(); },
+  async onSymbols(list) {
+    for (const m of this.mk) { const x = list.find(s => m.re.test(nameOf(s))); m.sym = x ? symOf(x) : null; m.name = x ? nameOf(x) : m.label; }
+    await this.loadAll();
+  },
+  async loadAll() {
+    $('#sigNote').textContent = 'Loading candles…';
+    for (const m of this.mk) {
+      if (!m.sym || !S.mk[m.k].on) continue;
+      try {
+        const r = await D.send({ ticks_history: m.sym, style: 'candles', granularity: S.tf, count: 3000, end: 'latest' });
+        m.c = (r.candles || []).map(toCandle); m.cache = {}; scan(m); m.err = null;
+      } catch (e) { m.err = e.message; }
+    }
+    this.loaded = true; this.after();
+  },
+  async poll() {
+    if (!this.loaded || D.status !== 'live') return;
+    for (const m of this.mk) {
+      if (!m.sym || !S.mk[m.k].on || !m.c.length) continue;
+      try {
+        const r = await D.send({ ticks_history: m.sym, style: 'candles', granularity: S.tf, count: 5, end: 'latest' });
+        for (const x of (r.candles || []).map(toCandle)) {
+          const L = m.c[m.c.length - 1];
+          if (x.time === L.time) m.c[m.c.length - 1] = x; else if (x.time > L.time) m.c.push(x);
+        }
+        scan(m); m.err = null;
+      } catch (e) { m.err = e.message; }
+    }
+    this.after();
+  },
+  after() { this.checkAlerts(); this.render(); },
+  render() {
+    const k = { sig: () => this.renderSignals(), paper: () => this.renderPaper(), risk: () => { }, set: () => { } }[this.tab]; if (k) k();
+  },
+
+  // ----- sizing shown on signals: uses the paper account's balance and %, or $100 at 8% before it starts
+  sizing() {
+    if (P) { const r = replay(allTrades(), P); return { bal: r.bal, mode: r.mode, pct: r.pct, src: 'paper account' }; }
+    return { bal: 100, mode: 'target', pct: 8, src: '$100 at 8% (start the paper account to use yours)' };
+  },
+  lotFor(tr, z) {
+    const sp = S.mk[tr.mk], base = z.mode === 'risk' ? tr.riskPts : tr.tpPts;
+    let lot = Math.floor(z.bal * z.pct / 100 / (base * sp.pv) * 100 + 1e-9) / 100, f = false;
+    if (lot < sp.minLot) { lot = sp.minLot; f = true; } if (sp.maxLot > 0) lot = Math.min(lot, sp.maxLot);
+    return { lot, f, stop: -(tr.riskPts + (+sp.spread || 0)) * lot * sp.pv, tgt: (tr.tpPts - (+sp.spread || 0)) * lot * sp.pv };
+  },
+  renderSignals() {
+    const z = this.sizing(), dg = S.tf === 900 ? 2 : 2;
+    $('#sigNote').innerHTML = this.loaded ? `${TF[S.tf]} candles · grades <b>${esc(S.minGrade)}</b> and up · checks every 15 s while open · lots sized from ${esc(z.src)}` : 'Connecting to Deriv…';
+    const out = [];
+    for (const m of this.mk) {
+      if (!S.mk[m.k].on) continue;
+      if (!m.sym) { out.push(`<div class="card"><h3>${esc(m.label)}</h3><p class="mute">${this.loaded ? 'Not offered on this feed right now.' : 'Waiting for Deriv…'}</p></div>`); continue; }
+      if (!m.c.length) { out.push(`<div class="card"><h3>${esc(m.label)}</h3><p class="mute">${m.err ? 'Error: ' + esc(m.err) : 'Loading…'}</p></div>`); continue; }
+      const last = m.c[m.c.length - 1].close, side = m.dir > 0 ? 'BUY' : 'SELL', o = m.open;
+      let box = '';
+      if (o) {
+        const L = this.lotFor(o, z), now = (last - o.entry) * m.dir;
+        const lines = `<div class="kv"><span>Setup</span><b>${esc(o.type)} · grade ${esc(o.grade)}</b><span>Entry</span><b>${fmt(o.entry, dg)}</b><span>Stop</span><b>${fmt(o.stop, dg)} <small>(${fmt(o.riskPts, 1)} pts)</small></b><span>Target</span><b>${fmt(o.tp, dg)} <small>(${fmt(o.tpPts, 1)} pts)</small></b><span>Lot</span><b>${fmt(L.lot)}${L.f ? ' <small class="warn">minimum lot</small>' : ''}</b><span>At stop / target</span><b><span class="dn">${money(L.stop)}</span> / <span class="up">${money(L.tgt)}</span></b></div>`;
+        box = o.isNew
+          ? `<div class="go"><div class="big">ENTRY NOW · ${side}</div><small>Signal on the ${hm(o.t0 - S.tf)} candle close. Enter at market on this candle.</small>${lines}</div>`
+          : `<div class="plan"><b>In a trade since ${hm(o.t0)}</b> · now <span class="${now >= 0 ? 'up' : 'dn'}">${now >= 0 ? '+' : ''}${fmt(now, 1)} pts</span>${lines}<small class="mute">The scanner waits for this one to finish before the next ${esc(m.label)} entry.</small></div>`;
+      } else {
+        const w = this.watch(m, last);
+        box = `<div class="plan"><b>Watching — no setup on the last closed candle.</b>${w}</div>`;
+      }
+      const st = this.stats(m);
+      out.push(`<div class="card"><div class="row sb"><h3>${esc(m.label)} <span class="chip ${m.dir > 0 ? 'up' : 'down'}">${m.dir > 0 ? 'buys only' : 'sells only'}</span></h3><span class="big">${fmt(last, dg)}</span></div>${box}
+        <p class="mute small">${st}</p><button class="sm" data-chart="${m.k}">Chart</button></div>`);
+    }
+    $('#sigOut').innerHTML = out.join('');
+    $$('[data-chart]').forEach(b => b.onclick = () => { this.chartMk = b.dataset.chart; this.drawChart(); });
+  },
+  watch(m, last) {
+    const d = m.dir, lv = m.levels || [], a = m.atr || 1, rows = [];
+    const below = lv.filter(L => L.price < last).sort((x, y) => y.price - x.price)[0], above = lv.filter(L => L.price > last).sort((x, y) => x.price - y.price)[0];
+    const dip = d > 0 ? below : above, brk = d > 0 ? above : below;
+    if (dip) rows.push(`<li><b>Dip ${d > 0 ? 'buy' : 'sell'} zone</b> ${fmt(dip.price, 2)} (${dip.touches} wicks) · ${fmt(Math.abs(last - dip.price), 1)} pts away. Needs a touch and a close back ${d > 0 ? 'above' : 'below'} it.</li>`);
+    if (brk) rows.push(`<li><b>Breakout level</b> ${fmt(brk.price, 2)} (${brk.touches} wicks) · ${fmt(Math.abs(brk.price - last), 1)} pts away. Needs a body close ${d > 0 ? 'above' : 'below'} it.</li>`);
+    const tl = (m.lines || []).filter(T => T.type === (d > 0 ? 'R' : 'S')).map(T => T.at(m.c.length - 1)).sort((x, y) => Math.abs(x - last) - Math.abs(y - last))[0];
+    if (tl != null) rows.push(`<li><b>Counter-trendline</b> at ${fmt(tl, 2)} now · ${fmt(Math.abs(tl - last), 1)} pts away. Needs a close ${d > 0 ? 'above' : 'below'} it.</li>`);
+    if (!rows.length) rows.push('<li>No clean levels near price yet.</li>');
+    return `<ul>${rows.join('')}</ul>`;
+  },
+  stats(m) {
+    const t = m.trades || []; if (!t.length) return 'No past signals at this grade in the loaded history.';
+    const w = t.filter(x => x.pts > 0).length, ci = Core.wilson(w, t.length), days = (m.c[m.c.length - 1].time - m.c[150].time) / 86400;
+    const avg = t.reduce((s, x) => s + x.pts, 0) / t.length;
+    return `Past ${Math.round(days)} days: ${t.length} signals (${fmt(t.length / days, 1)}/day), won ${pct(ci.p)} (likely ${pct(ci.lo)}–${pct(ci.hi)}), average ${avg >= 0 ? '+' : ''}${fmt(avg, 2)} pts after spread.`;
+  },
+
+  // ----- chart
+  drawChart() {
+    const m = this.mk.find(x => x.k === this.chartMk); if (!m || !m.c.length) return;
+    $('#chartCard').hidden = false; $('#chTitle').textContent = `${m.label} · ${TF[S.tf]}`;
+    const el = $('#chart'); el.innerHTML = '';
+    const ch = LightweightCharts.createChart(el, { layout: { background: { color: '#111820' }, textColor: '#8b9bab' }, grid: { vertLines: { color: '#1a2430' }, horzLines: { color: '#1a2430' } }, timeScale: { timeVisible: true }, width: el.clientWidth, height: el.clientHeight });
+    const s = ch.addCandlestickSeries({ upColor: '#2ecc71', downColor: '#ff5c5c', wickUpColor: '#2ecc71', wickDownColor: '#ff5c5c', borderVisible: false });
+    const c = m.c.slice(-400), off = m.c.length - c.length; s.setData(c);
+    for (const L of m.levels || []) s.createPriceLine({ price: L.price, color: L.touches >= 5 ? '#f5c542' : '#f5c54266', lineWidth: L.touches >= 5 ? 2 : 1, lineStyle: 2, axisLabelVisible: false });
+    for (const T of m.lines || []) { const i0 = Math.max(T.i, off), ln = ch.addLineSeries({ color: '#5aa9ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false }); ln.setData([{ time: m.c[i0].time, value: T.at(i0) }, { time: m.c[m.c.length - 1].time, value: T.at(m.c.length - 1) }]); }
+    const marks = [];
+    for (const t of (m.trades || []).filter(t => t.t0 >= c[0].time)) { marks.push({ time: t.t0, position: m.dir > 0 ? 'belowBar' : 'aboveBar', color: t.pts > 0 ? '#2ecc71' : '#ff5c5c', shape: m.dir > 0 ? 'arrowUp' : 'arrowDown', text: t.grade }); }
+    if (m.open) { marks.push({ time: m.open.t0, position: m.dir > 0 ? 'belowBar' : 'aboveBar', color: '#f5c542', shape: m.dir > 0 ? 'arrowUp' : 'arrowDown', text: 'OPEN ' + m.open.grade }); s.createPriceLine({ price: m.open.stop, color: '#ff5c5c', lineWidth: 2, title: 'SL' }); s.createPriceLine({ price: m.open.tp, color: '#2ecc71', lineWidth: 2, title: 'TP' }); }
+    marks.sort((a, b) => a.time - b.time); s.setMarkers(marks);
+    ch.timeScale().setVisibleLogicalRange({ from: c.length - 120, to: c.length + 3 });
+    $('#chartCard').scrollIntoView({ behavior: 'smooth' });
+  },
+
+  // ----- alerts (only while this page is open on screen)
+  async enableAlerts() {
+    try { this.ac = this.ac || new (window.AudioContext || window.webkitAudioContext)(); this.ac.resume(); } catch (e) { }
+    if ('Notification' in window && Notification.permission !== 'granted') { try { await Notification.requestPermission(); } catch (e) { } }
+    S.alerts = true; saveS(); this.beep(); toast('Alerts on: sound + notification while this page is open.');
+    $('#alertBtn').textContent = 'Alerts on ✓';
+  },
+  beep() { try { const a = this.ac; if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.25, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.6); o.start(); o.stop(a.currentTime + 0.6); } catch (e) { } },
+  async notify(title, body) {
+    try { if ('serviceWorker' in navigator) { const r = await navigator.serviceWorker.getRegistration(); if (r && Notification.permission === 'granted') return r.showNotification(title, { body }); } if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body }); } catch (e) { }
+  },
+  checkAlerts() {
+    let changed = false;
+    for (const m of this.mk) {
+      const o = m.open; if (!o || !o.isNew) continue;
+      const key = m.k + ':' + o.t0; if (alerted.has(key)) continue;
+      alerted.add(key); changed = true;
+      const msg = `${m.dir > 0 ? 'BUY' : 'SELL'} ${m.label} · ${o.type} · grade ${o.grade} · entry ${fmt(o.entry, 2)}, SL ${fmt(o.stop, 2)}, TP ${fmt(o.tp, 2)}`;
+      toast(msg); if (S.alerts) { this.beep(); this.notify('KLA entry: ' + m.label, msg); }
+    }
+    if (changed) save('alerted', [...alerted].slice(-300));
+  },
+
+  // ----- paper account
+  paperUI() {
+    $('#ppStart').onclick = () => {
+      const bal = +$('#ppBal').value, p = +$('#ppPct').value;
+      if (!(bal > 0) || !(p > 0)) return toast('Enter a balance and a % above zero.');
+      P = { start: Math.floor(Date.now() / 1000), bal, mode: $('#ppMode').value, pct: p, ev: [] }; saveP(); this.renderPaper();
+    };
+    $('#ppApply').onclick = () => {
+      if (!P) return; const t = Math.floor(Date.now() / 1000), e = { t };
+      const nb = $('#ppSetBal').value, np = +$('#ppNewPct').value, nm = $('#ppNewMode').value;
+      if (nb !== '') e.bal = +nb; if (np > 0) e.pct = np; if (nm) e.mode = nm;
+      if (Object.keys(e).length === 1) return toast('Nothing to change.');
+      P.ev.push(e); saveP(); $('#ppSetBal').value = ''; toast('Applied from now on. Past trades keep their old sizing.'); this.renderPaper();
+    };
+    $('#ppReset').onclick = () => { if (confirm('Reset the paper account? Its trade history will be cleared.')) { P = null; saveP(); this.renderPaper(); } };
+    $('#ppExport').onclick = () => this.exportPaper();
+    $('#ppMode').onchange = $('#ppPct').oninput = () => this.ppExample();
+    this.ppExample();
+  },
+  ppExample() {
+    const p = +$('#ppPct').value || 0, b = +$('#ppBal').value || 100, mode = $('#ppMode').value;
+    const a = b * p / 100, b2 = b + a;
+    $('#ppEx').innerHTML = mode === 'target'
+      ? `Example: ${money(b)} → a winning trade adds ${p}% = ${money(a)} → ${money(b2)}. The next trade aims for ${p}% of ${money(b2)} = ${money(b2 * p / 100)}. A loss takes whatever the stop costs at that lot, which depends on how far the stop is.`
+      : `Example: ${money(b)} → a losing trade costs ${p}% = ${money(a)}. Wins pay more or less depending on how far the target is. Every trade is sized from the balance at that moment.`;
+  },
+  renderPaper() {
+    $('#ppSetup').hidden = !!P; $('#ppLive').hidden = !P;
+    if (!P) return;
+    const r = replay(allTrades(), P), z = r, ret = r.bal / P.bal - 1;
+    const unreal = r.open.reduce((s, x) => { const m = this.mk.find(q => q.k === x.mk); return s + (m.c[m.c.length - 1].close - x.entry) * x.dir * x.lot * S.mk[x.mk].pv; }, 0);
+    $('#ppKpi').innerHTML = [
+      ['Balance', money(r.bal)], ['Return', `<span class="${ret >= 0 ? 'up' : 'dn'}">${ret >= 0 ? '+' : ''}${pct(ret, 1)}</span>`],
+      ['Trades closed', `${r.wins + r.losses} (${r.wins}W / ${r.losses}L)`], ['Win rate', r.wins + r.losses ? pct(r.wins / (r.wins + r.losses)) : '–'],
+      ['Biggest drop', pct(r.maxDD, 1)], ['Open now', `${r.open.length}${r.open.length ? ` · <span class="${unreal >= 0 ? 'up' : 'dn'}">${money(unreal)}</span>` : ''}`],
+      ['Sizing', `${z.pct}% ${z.mode === 'target' ? 'gain at target' : 'risk at stop'}`], ['Started', tstr(P.start)]
+    ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div>${v}</div></div>`).join('');
+    $('#ppNote').innerHTML = (r.forced ? `<p class="warn">${r.forced} trade(s) were below the minimum lot, so the minimum was used (marked *). Those risked more than your %.</p>` : '') + (r.blown ? '<p class="dn"><b>Account blown.</b> Reset, or set a new balance to keep testing.</p>' : '');
+    const rows = [...r.trades].reverse().slice(0, 80).map(x => `<tr><td>${tstr(x.t0)}</td><td>${esc(x.label)}</td><td>${esc(x.type.replace(' at level', '').replace(' close', ''))}</td><td>${esc(x.grade)}</td><td>${fmt(x.lot)}${x.forced ? '*' : ''}</td><td class="${x.open ? 'warn' : x.pts > 0 ? 'up' : 'dn'}">${x.open ? 'open' : (x.pts > 0 ? '+' : '') + fmt(x.pts, 1)}</td><td class="${x.open ? '' : x.usd > 0 ? 'up' : 'dn'}">${x.open ? '–' : money(x.usd)}</td><td>${x.open ? '–' : money(x.balAfter)}</td></tr>`).join('');
+    $('#ppTable').innerHTML = rows ? `<table><tr><th>Time</th><th>Market</th><th>Setup</th><th>Grade</th><th>Lot</th><th>Pts</th><th>P/L</th><th>Balance</th></tr>${rows}</table>` : '<p class="mute">No signals since you started. They appear here as they happen — even while the app is closed, because it replays the candles when you come back.</p>';
+    this.equity('#ppCurve', r.curve);
+  },
+  equity(sel, curve) {
+    const el = $(sel); el.innerHTML = ''; if (curve.length < 2) return;
+    const ch = LightweightCharts.createChart(el, { layout: { background: { color: '#0d141b' }, textColor: '#8b9bab' }, grid: { vertLines: { visible: false }, horzLines: { color: '#1a2430' } }, timeScale: { timeVisible: true }, width: el.clientWidth, height: 180, handleScroll: false, handleScale: false });
+    const s = ch.addAreaSeries({ lineColor: '#f5c542', topColor: '#f5c54255', bottomColor: '#f5c54205', lineWidth: 2 });
+    const seen = new Map(); for (const p of curve) seen.set(p.time, p.value); s.setData([...seen].map(([time, value]) => ({ time, value })));
+    ch.timeScale().fitContent();
+  },
+  exportPaper() {
+    if (!P) return; const r = replay(allTrades(), P), L = [];
+    L.push('KLA SETUP SCANNER — PAPER ACCOUNT', `Exported ${new Date().toString()}`, `${TF[S.tf]} · grades ${S.minGrade}+ · setups ${S.setups.join(', ')} · start ${money(P.bal)} ${tstr(P.start)}`,
+      `Now ${money(r.bal)} · ${r.wins}W/${r.losses}L · biggest drop ${pct(r.maxDD, 1)} · sizing ${r.pct}% ${r.mode}`, '', 'time,market,setup,grade,entry,stop,target,lot,pts,usd,balance');
+    for (const x of r.trades) L.push([tstr(x.t0).replace(',', ''), x.label, x.type, x.grade, fmt(x.entry), fmt(x.stop), fmt(x.tp), fmt(x.lot), x.open ? 'open' : fmt(x.pts), x.open ? '' : fmt(x.usd), x.open ? '' : fmt(x.balAfter)].join(','));
+    const txt = L.join('\n');
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Copied. Paste it to Claude.'), () => { $('#ppExportTxt').hidden = false; $('#ppExportTxt').value = txt; $('#ppExportTxt').select(); });
+  },
+
+  // ----- risk test
+  riskUI() {
+    $('#rkRun').onclick = () => this.runRisk();
+  },
+  runRisk() {
+    if (!this.loaded) return toast('Still loading candles.');
+    const trs = allTrades(false); if (!trs.length) return toast('No past signals to test.');
+    const bal = +$('#rkBal').value || 100, mode = $('#rkMode').value, from = Math.min(...trs.map(t => t.t0)), to = Math.max(...trs.map(t => t.t1 || t.t0)) + 1, mid = Math.floor((from + to) / 2);
+    const steps = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50], rows = [];
+    for (const p of steps) {
+      const all = replay(trs, { from, bal, mode, pct: p, ev: [] }), h1 = replay(trs, { from, to: mid, bal, mode, pct: p, ev: [] }), h2 = replay(trs, { from: mid, bal, mode, pct: p, ev: [] });
+      rows.push({ p, all, h1: h1.bal / bal, h2: h2.bal / bal });
+    }
+    const ok = rows.filter(r => !r.all.blown && r.all.maxDD <= 0.35 && r.h1 > 1 && r.h2 > 1), best = ok.sort((a, b) => b.all.bal - a.all.bal)[0];
+    const days = (to - from) / 86400;
+    $('#rkOut').innerHTML = `<p class="mute">${trs.length} past signals over ${Math.round(days)} days, all your markets on one balance, starting ${money(bal)}. Spread counted if set. Spikes through a stop fill at the candle's extreme.</p>
+      ${best ? `<div class="go">Best here: <b>${best.p}% ${mode === 'target' ? 'gain at target' : 'risk at stop'}</b> → ${money(best.all.bal)}, biggest drop ${pct(best.all.maxDD)}, and it grew in both halves of the history.</div>` : '<div class="stop">No % grew in both halves with a drop under 35%. At this grade the setups aren\'t paying enough yet — try a higher minimum grade in Settings.</div>'}
+      <div class="scroll"><table><tr><th>%</th><th>End balance</th><th>Biggest drop</th><th>Worst losing run</th><th>1st half</th><th>2nd half</th></tr>
+      ${rows.sort((a, b) => a.p - b.p).map(r => `<tr${best && r.p === best.p ? ' class="hl"' : ''}><td>${r.p}%</td><td class="${r.all.bal >= bal ? 'up' : 'dn'}">${r.all.blown ? 'blown' : money(r.all.bal)}</td><td>${pct(r.all.maxDD)}</td><td>${r.all.worst}</td><td>×${fmt(r.h1, 2)}</td><td>×${fmt(r.h2, 2)}</td></tr>`).join('')}</table></div>
+      <p class="mute">“1st half / 2nd half” = the same test run separately on each half of the history. If a % only works in one half, that was luck. Bigger % grows faster until a losing run wipes it out — the drop column shows how close it came.</p>
+      ${this.gradeCheck(trs)}`;
+  },
+  gradeCheck(trs) {
+    const by = (f) => { const g = {}; for (const t of trs) (g[f(t)] = g[f(t)] || []).push(t); return g; };
+    const row = (k, a) => { const w = a.filter(t => t.pts > 0).length, ci = Core.wilson(w, a.length), avg = a.reduce((s, t) => s + t.pts, 0) / a.length; return `<tr><td>${esc(k)}</td><td>${a.length}</td><td>${pct(ci.p)}</td><td class="${avg >= 0 ? 'up' : 'dn'}">${avg >= 0 ? '+' : ''}${fmt(avg, 2)}</td></tr>`; };
+    const g = by(t => t.grade), s = by(t => t.type), mk = by(t => t.label);
+    const tbl = (title, obj, order) => `<h3 style="margin-top:14px">${title}</h3><table><tr><th></th><th>Signals</th><th>Won</th><th>Avg pts</th></tr>${(order || Object.keys(obj)).filter(k => obj[k]).map(k => row(k, obj[k])).join('')}</table>`;
+    return `<div class="card" style="margin-top:10px">${tbl('Does the grade matter?', g, [...GRADES].reverse())}${tbl('By setup', s)}${tbl('By market', mk)}<p class="mute">If A+ and A don't beat B+, the grading isn't adding anything at this timeframe.</p></div>`;
+  },
+
+  // ----- settings
+  settingsUI() {
+    $('#stTf').value = S.tf; $('#stGrade').value = S.minGrade; $('#stHold').value = S.maxHold;
+    $$('[data-setup]').forEach(b => b.checked = S.setups.includes(b.dataset.setup));
+    $('#stMk').innerHTML = MK.map(m => { const v = S.mk[m.k]; return `<div class="card inner"><label class="chk"><input type="checkbox" data-on="${m.k}" ${v.on ? 'checked' : ''}> <b>${m.label}</b> <span class="mute">(${m.dir > 0 ? 'buys' : 'sells'})</span></label>
+      <div class="row"><label class="f">Spread (pts)<input type="number" step="any" data-f="spread" data-k="${m.k}" value="${v.spread}"></label><label class="f">Min lot<input type="number" step="any" data-f="minLot" data-k="${m.k}" value="${v.minLot}"></label><label class="f">Max lot (0 = none)<input type="number" step="any" data-f="maxLot" data-k="${m.k}" value="${v.maxLot}"></label></div></div>`; }).join('');
+    $('#stSave').onclick = () => {
+      S.tf = +$('#stTf').value; S.minGrade = $('#stGrade').value; S.maxHold = +$('#stHold').value || 48;
+      S.setups = $$('[data-setup]').filter(b => b.checked).map(b => b.dataset.setup); if (!S.setups.length) S.setups = ['dip'];
+      $$('[data-on]').forEach(b => S.mk[b.dataset.on].on = b.checked);
+      $$('[data-f]').forEach(i => S.mk[i.dataset.k][i.dataset.f] = +i.value || 0);
+      saveS(); toast('Saved. Reloading candles…'); for (const m of this.mk) m.trades = m.open = null; if (D.status === 'live') this.loadAll(); this.show('sig');
+    };
+  }
+};
+document.addEventListener('DOMContentLoaded', () => App.init());
+window.KLA = { App, S, replay, scan, get P() { return P; } };
+</script>
+</body></html>
