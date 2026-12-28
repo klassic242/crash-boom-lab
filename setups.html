@@ -49,6 +49,7 @@ tr.hl td{background:#2f2a10}#chart{height:55vh}.kpis{display:grid;grid-template-
 </style><body>
 <div id="err" hidden onclick="this.hidden=true"></div>
 <header><span id="dot" class="dot"></span><h1>KLA Setup Scanner</h1><span id="status">offline</span></header>
+<div class="appnav" style="display:flex;gap:6px;padding:8px 12px;background:#0b0f14;border-bottom:1px solid #1f2b37"><a href="./" style="flex:1;text-align:center;padding:7px 4px;border-radius:9px;text-decoration:none;font:600 13px -apple-system,system-ui,sans-serif;background:#16202a;color:#c9d4df">Lab</a><a href="setups.html" style="flex:1;text-align:center;padding:7px 4px;border-radius:9px;text-decoration:none;font:600 13px -apple-system,system-ui,sans-serif;background:#f5c542;color:#0b0f14">Scanner</a><a href="fx.html" style="flex:1;text-align:center;padding:7px 4px;border-radius:9px;text-decoration:none;font:600 13px -apple-system,system-ui,sans-serif;background:#16202a;color:#c9d4df">FX &amp; Gold</a></div>
 <main>
 <section class="tab" id="t-sig"><h2>Signals</h2>
   <p class="mute small" id="sigNote">Connecting…</p>
@@ -69,6 +70,22 @@ tr.hl td{background:#2f2a10}#chart{height:55vh}.kpis{display:grid;grid-template-
       <div class="row"><label class="f">Sizing<select id="ppNewMode"><option value="">keep</option><option value="target">% gained at target</option><option value="risk">% lost at stop</option></select></label></div>
       <div class="row"><button class="pri" id="ppApply">Apply</button><button id="ppExport">Export for Claude</button><button id="ppReset">Reset</button></div><textarea id="ppExportTxt" hidden></textarea></div>
     <div class="card scroll" id="ppTable"></div></div></section>
+<section class="tab" id="t-scalp" hidden><h2>Scalp</h2>
+  <div class="card" id="scLive"><p class="mute">Connecting…</p></div>
+  <div class="card"><h3>Your plan</h3>
+    <div class="row"><label class="f">Market<select id="scMk"></select></label><label class="f">Target (price points)<input id="scTp" type="number" step="any"></label></div>
+    <div class="row"><label class="f">Trigger candle<select id="scTrig"><option value="60">M1 close</option><option value="300">M5 close</option></select></label><label class="f">Minimum grade<select id="scGrade"><option>C</option><option>B</option><option>B+</option><option>A</option><option>A+</option></select></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" data-scs="dip"> Dip at level</label><label class="chk"><input type="checkbox" data-scs="breakout"> Breakout close</label><label class="chk"><input type="checkbox" data-scs="trendline"> Trendline break</label></div>
+    <div class="row"><label class="f">Max trades per session<input id="scMax" type="number"></label><label class="f">Session length (hours)<input id="scHours" type="number"></label><label class="f">First session starts (hour, 0–23)<input id="scStart" type="number"></label></div>
+    <div class="row"><label class="f">Wait between trades (min)<input id="scCool" type="number"></label><label class="chk"><input type="checkbox" id="scLoss"> Stop the session after a loss</label></div>
+    <div class="row"><label class="f">Exit if it goes wrong<select id="scExit"><option value="stopout">No stop: MT5 stop-out only</option><option value="pts">Stop loss in points</option></select></label><label class="f" id="scSlRow">Stop loss (points)<input id="scSl" type="number" step="any"></label></div>
+    <div class="row"><label class="f">Close after (minutes, 0 = never)<input id="scMin" type="number" step="any"></label></div>
+    <div class="row"><label class="f">Lot size<select id="scSizing"><option value="pct">Compound: win this % per trade</option><option value="fixed">Fixed lot</option></select></label><label class="f" id="scPctRow">% of balance per win<input id="scPct" type="number" step="any"></label><label class="f" id="scLotRow">Lot<input id="scLot" type="number" step="any"></label></div>
+    <div class="row"><label class="f">Balance ($)<input id="scBal" type="number" step="any"></label><label class="f">Leverage 1:<input id="scLev" type="number"></label><label class="f">Stop-out margin level %<input id="scSo" type="number"></label></div>
+    <p class="small" id="scSize"></p>
+    <div class="row"><label class="f">Test on the last (days)<select id="scDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option></select></label><button class="pri" id="scRun">Test on real ticks</button></div>
+    <p class="mute small">Leverage: check Crash 500 in MT5 → Specification. Deriv lists Boom 900 at 1:400.</p></div>
+  <div id="scOut"></div></section>
 <section class="tab" id="t-risk" hidden><h2>Risk test</h2>
   <div class="card"><p class="mute" style="margin-top:0">Replays every past signal in the loaded history on one compounding balance at 1% to 50%, to see which % grows best without blowing up.</p>
     <div class="row"><label class="f">Start balance ($)<input id="rkBal" type="number" step="any" value="100"></label><label class="f">Sizing<select id="rkMode"><option value="target">% gained at target</option><option value="risk">% lost at stop</option></select></label></div>
@@ -80,7 +97,7 @@ tr.hl td{background:#2f2a10}#chart{height:55vh}.kpis{display:grid;grid-template-
   <h3>Markets</h3><p class="mute small">Spread = MT5 Ask − Bid in points, taken off every trade. Check each index's minimum lot in MT5 (Symbol → Specification).</p><div id="stMk"></div>
   <button class="pri" id="stSave">Save and reload</button></section>
 </main>
-<nav><button data-t="sig" class="on">Signals</button><button data-t="paper">Paper</button><button data-t="risk">Risk test</button><button data-t="set">Settings</button></nav>
+<nav><button data-t="sig" class="on">Signals</button><button data-t="paper">Paper</button><button data-t="scalp">Scalp</button><button data-t="risk">Risk</button><button data-t="set">Settings</button></nav>
 <div id="toast"></div>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>globalThis.self = globalThis.self || globalThis;
@@ -923,7 +940,7 @@ const App = {
   init() {
     $$('nav button').forEach(b => b.onclick = () => this.show(b.dataset.t));
     $('#alertBtn').onclick = () => this.enableAlerts();
-    this.settingsUI(); this.paperUI(); this.riskUI();
+    this.settingsUI(); this.paperUI(); this.riskUI(); ScalpUI.init();
     D.start();
     setInterval(() => this.poll(), 15000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.poll(); });
@@ -962,7 +979,7 @@ const App = {
   },
   after() { this.checkAlerts(); this.render(); },
   render() {
-    const k = { sig: () => this.renderSignals(), paper: () => this.renderPaper(), risk: () => { }, set: () => { } }[this.tab]; if (k) k();
+    const k = { sig: () => this.renderSignals(), paper: () => this.renderPaper(), scalp: () => { ScalpUI.renderLive(); ScalpUI.pollLive(); }, risk: () => { }, set: () => { } }[this.tab]; if (k) k();
   },
 
   // ----- sizing shown on signals: uses the paper account's balance and %, or $100 at 8% before it starts
@@ -1165,7 +1182,253 @@ const App = {
     };
   }
 };
+'use strict';
+/* Scalp mode: Sanchy's plan — levels from M30, trigger on an M1 (or M5) close, +2 point target,
+   max 10 trades per 12-hour session, exit at the broker's 50% margin stop-out (no stop loss)
+   or optional stop / time limit. Exits are simulated tick by tick on Deriv's real ticks. */
+const SC = {
+  mk: 'C500', ticks: {}, c30: {}, live: null, res: null, busy: false,
+  cfg: Object.assign({ mk: 'C500', tp: 2, trig: 60, setups: ['dip', 'breakout', 'trendline'], minGrade: 'B', maxTrades: 10, hours: 12, startHour: 6,
+    cooldown: 0, stopAfterLoss: false, exit: 'stopout', slPts: 20, maxMin: 0, sizing: 'pct', lot: 0.2, pct: 2, bal: 100, lev: 400, soPct: 50, days: 3 }, load('scalp', {}))
+};
+const saveSC = () => save('scalp', SC.cfg);
+
+// ---- data
+async function fetchTicks(sym, fromT, onProg) {
+  const T = [], P = []; let end = 'latest', guard = 0;
+  while (guard++ < 400) {
+    const r = await D.send({ ticks_history: sym, style: 'ticks', count: 5000, end, start: Math.max(1, fromT) });
+    const h = r.history || {}, tt = h.times || [], pp = h.prices || [];
+    if (!tt.length) break;
+    T.unshift(...tt.map(Number)); P.unshift(...pp.map(Number));
+    if (onProg) onProg(T.length, +tt[0]);
+    if (+tt[0] <= fromT || tt.length < 5000) break;
+    end = +tt[0] - 1;
+  }
+  // de-duplicate and sort
+  const idx = T.map((t, i) => i).sort((a, b) => T[a] - T[b]), t2 = [], p2 = []; let last = -1;
+  for (const i of idx) { if (T[i] === last) continue; last = T[i]; t2.push(T[i]); p2.push(P[i]); }
+  return { t: t2, p: p2 };
+}
+async function fetchM30(sym, toT) {
+  const r = await D.send({ ticks_history: sym, style: 'candles', granularity: 1800, count: 1500, end: toT ? toT : 'latest' });
+  return (r.candles || []).map(toCandle);
+}
+function buildCandles(tk, g) {
+  const out = []; let cur = null;
+  for (let i = 0; i < tk.t.length; i++) {
+    const b = Math.floor(tk.t[i] / g) * g, p = tk.p[i];
+    if (!cur || cur.time !== b) { if (cur) out.push(cur); cur = { time: b, open: p, high: p, low: p, close: p, i0: i, i1: i }; }
+    else { cur.high = Math.max(cur.high, p); cur.low = Math.min(cur.low, p); cur.close = p; cur.i1 = i; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+const localSec = t => t - new Date(t * 1000).getTimezoneOffset() * 60;
+const sessionKey = (t, cfg) => Math.floor((localSec(t) - cfg.startHour * 3600) / (cfg.hours * 3600));
+const sessionStart = (key, cfg) => { const ls = key * cfg.hours * 3600 + cfg.startHour * 3600; return ls + new Date(ls * 1000).getTimezoneOffset() * 60; };
+
+// ---- M30 context (levels, trendlines, trend) at a given time, cached per closed M30 candle
+function ctxAt(c30, T, cache) {
+  let k = -1; for (let lo = 0, hi = c30.length - 1; lo <= hi;) { const mid = (lo + hi) >> 1; if (c30[mid].time + 1800 <= T) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (k < 60) return null;
+  if (cache[k]) return cache[k];
+  const a = Core.typicalAtr(c30, k + 1);
+  const levels = Core.horizontalLevels(c30, { from: Math.max(0, k + 1 - 600), to: k + 1, atr: a });
+  const lines = Core.trendLines(c30, { to: k + 1, atr: a });
+  const e = Core.ema(c30.slice(Math.max(0, k - 300), k + 1).map(x => x.close), 50), n = e.length - 1;
+  const slope = e[n] != null && e[n - 5] != null ? e[n] - e[n - 5] : 0;
+  return (cache[k] = { k, a, levels, lines, slope, frac: x => k + 1 + (x - c30[k].time - 1800) / 1800 });
+}
+function gradeOf(L, cx, d, extra, price) {
+  let n = extra || 0; if (L.touches >= 5) n++; if (L.touches >= 8) n++;
+  if (cx.slope * d > 0) n++;
+  if (cx.lines.some(T => Math.abs(T.at(cx.frac(price)) - L.price) <= 2 * L.tol)) n++;
+  return n >= 4 ? 'A+' : n === 3 ? 'A' : n === 2 ? 'B+' : n === 1 ? 'B' : 'C';
+}
+// trigger on closed candle j (of trigger timeframe)
+function trigger(cs, j, cx, d, setups) {
+  const k = cs[j], p = cs[j - 1], T = k.time + (cs[1] ? cs[1].time - cs[0].time : 60);
+  if (setups.includes('dip')) for (const L of cx.levels) {
+    const touched = d > 0 ? k.low <= L.price + L.tol : k.high >= L.price - L.tol, far = d > 0 ? k.low >= L.price - 3 * L.tol : k.high <= L.price + 3 * L.tol;
+    if (touched && far && (k.close - L.price) * d > 0 && (k.close - k.open) * d >= 0) return { type: 'Dip at level', L, g: gradeOf(L, cx, d, 0, T) };
+  }
+  if (setups.includes('breakout')) for (const L of cx.levels) {
+    if ((p.close - L.price) * d <= 0 && (k.close - L.price) * d > 0 && (k.close - k.open) * d > 0) return { type: 'Breakout close', L, g: gradeOf(L, cx, d, 0, T) };
+  }
+  if (setups.includes('trendline')) for (const TL of cx.lines) {
+    if (TL.type !== (d > 0 ? 'R' : 'S')) continue;
+    const v0 = TL.at(cx.frac(k.time)), v1 = TL.at(cx.frac(T));
+    if ((p.close - v0) * d <= 0 && (k.close - v1) * d > 0) { const L = { price: v1, tol: TL.tol, touches: TL.touches }; return { type: 'Trendline break', L, g: gradeOf(L, cx, d, 1, T) }; }
+  }
+  return null;
+}
+
+// ---- the engine. pickFn(j) can force entries at chosen candles (random baseline).
+function scalpRun(tk, c30, m, cfg, opt = {}) {
+  const d = m.dir, sp = S.mk[m.k], spread = +sp.spread || 0, cs = buildCandles(tk, cfg.trig), order = GRADES, minG = order.indexOf(cfg.minGrade);
+  const cache = opt.cache || {}, trades = [], sess = new Map();
+  let bal = cfg.bal, peak = bal, maxDD = 0, j = 2, lastExit = 0, blown = false, signals = [];
+  const from = opt.from || 0;
+  for (; j < cs.length - 1 && !blown; j++) {
+    const k = cs[j]; if (k.time < from) continue;
+    const closeT = k.time + cfg.trig, cx = ctxAt(c30, closeT, cache); if (!cx) continue;
+    let sig = opt.pickFn ? (opt.pickFn(j) ? { type: 'Random', L: { touches: 0 }, g: 'C' } : null) : trigger(cs, j, cx, d, cfg.setups);
+    if (!sig) continue;
+    if (!opt.pickFn && order.indexOf(sig.g) < minG) continue;
+    if (!opt.pickFn) signals.push(j);
+    const key = sessionKey(closeT, cfg), S0 = sess.get(key) || { key, n: 0, w: 0, l: 0, pts: 0, usd: 0, stopped: false, bal0: bal };
+    sess.set(key, S0);
+    if (S0.n >= cfg.maxTrades || S0.stopped) continue;
+    if (closeT < lastExit + cfg.cooldown * 60) continue;
+    // entry on the first tick after the trigger candle closes
+    let i = cs[j + 1] ? cs[j + 1].i0 : -1; if (i < 0) break;
+    const entry = tk.p[i], t0 = tk.t[i];
+    let lot = cfg.sizing === 'fixed' ? cfg.lot : Math.floor(bal * cfg.pct / 100 / cfg.tp * 100 + 1e-9) / 100, forced = false;
+    if (lot < sp.minLot) { lot = sp.minLot; forced = true; } if (sp.maxLot > 0) lot = Math.min(lot, sp.maxLot);
+    const margin = lot * entry / (cfg.lev || 400), soLoss = bal - cfg.soPct / 100 * margin; // $ loss that triggers the stop-out
+    let exit = null, why = '', ex = i, worst = 0;
+    for (let q = i + 1; q < tk.t.length; q++) {
+      const pts = (tk.p[q] - entry) * d - spread; worst = Math.min(worst, pts);
+      if (pts >= cfg.tp) { exit = pts; why = 'target'; ex = q; break; }
+      if (-pts * lot * sp.pv >= soLoss) { exit = pts; why = 'stop-out'; ex = q; break; }
+      if (cfg.exit === 'pts' && pts <= -cfg.slPts) { exit = pts; why = 'stop'; ex = q; break; }
+      if (cfg.maxMin > 0 && tk.t[q] - t0 >= cfg.maxMin * 60) { exit = pts; why = 'time'; ex = q; break; }
+    }
+    if (exit == null) { // still open at the end of the data
+      const pts = (tk.p[tk.p.length - 1] - entry) * d - spread;
+      trades.push({ open: true, t0, entry, lot, forced, type: sig.type, grade: sig.g, level: sig.L.price, now: pts, soPts: soLoss / (lot * sp.pv), session: key, isNew: j === cs.length - 2 });
+      break;
+    }
+    const usd = exit * lot * sp.pv; bal += usd; if (bal <= 0) { bal = 0; blown = true; }
+    const tr = { t0, t1: tk.t[ex], secs: tk.t[ex] - t0, entry, lot, forced, type: sig.type, grade: sig.g, level: sig.L.price, pts: exit, usd, bal, why, worst, session: key };
+    trades.push(tr); lastExit = tk.t[ex];
+    S0.n++; S0.pts += exit; S0.usd += usd; if (exit > 0) S0.w++; else { S0.l++; if (cfg.stopAfterLoss) S0.stopped = true; }
+    peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
+    // skip candles that were inside the trade
+    while (j + 1 < cs.length - 1 && cs[j + 1].time + cfg.trig <= tk.t[ex]) j++;
+  }
+  const closed = trades.filter(t => !t.open);
+  return { cs, trades, closed, open: trades.find(t => t.open) || null, bal, maxDD, blown, sess: [...sess.values()].filter(s => s.n), signals };
+}
+function summarize(r) {
+  const c = r.closed, w = c.filter(t => t.pts > 0), secs = w.map(t => t.secs).sort((a, b) => a - b);
+  return { n: c.length, w: w.length, wr: c.length ? w.length / c.length : NaN, avg: c.length ? c.reduce((s, t) => s + t.pts, 0) / c.length : NaN,
+    so: c.filter(t => t.why === 'stop-out').length, stop: c.filter(t => t.why === 'stop').length, time: c.filter(t => t.why === 'time').length,
+    medSecs: secs.length ? secs[secs.length >> 1] : NaN, worstLoss: c.length ? Math.min(...c.map(t => t.usd)) : NaN };
+}
+// what the market itself does: drops per tick, average drop, drift per minute
+function marketFacts(tk, d) {
+  const n = tk.p.length; if (n < 1000) return null;
+  const mv = []; for (let i = 1; i < n; i++) mv.push(tk.p[i] - tk.p[i - 1]);
+  const absm = mv.map(Math.abs).sort((a, b) => a - b), med = absm[absm.length >> 1] || 1e-9;
+  let drops = 0, dropSum = 0, drift = 0, dn = 0;
+  for (const x of mv) { if (x * d < -8 * med) { drops++; dropSum += -x * d; } else { drift += x * d; dn++; } }
+  const secs = tk.t[n - 1] - tk.t[0];
+  return { ticks: n, hours: secs / 3600, every: drops ? (n - 1) / drops : Infinity, avgDrop: drops ? dropSum / drops : 0, driftMin: dn ? drift / dn * (n - 1) / secs * 60 : 0, net: (tk.p[n - 1] - tk.p[0]) * d };
+}
+
+// ---- UI
+const ScalpUI = {
+  init() {
+    const c = SC.cfg;
+    $('#scMk').innerHTML = MK.map(m => `<option value="${m.k}">${m.label}</option>`).join(''); $('#scMk').value = c.mk;
+    const map = { scTp: 'tp', scTrig: 'trig', scGrade: 'minGrade', scMax: 'maxTrades', scHours: 'hours', scStart: 'startHour', scCool: 'cooldown', scExit: 'exit', scSl: 'slPts', scMin: 'maxMin', scSizing: 'sizing', scLot: 'lot', scPct: 'pct', scBal: 'bal', scLev: 'lev', scSo: 'soPct', scDays: 'days' };
+    for (const [id, k] of Object.entries(map)) { const el = $('#' + id); el.value = c[k]; el.onchange = () => { c[k] = el.tagName === 'SELECT' && isNaN(+el.value) ? el.value : +el.value; saveSC(); this.toggle(); }; }
+    $('#scMk').onchange = () => { c.mk = $('#scMk').value; saveSC(); SC.res = null; SC.live = null; $('#scOut').innerHTML = ''; this.renderLive(); };
+    $('#scLoss').checked = c.stopAfterLoss; $('#scLoss').onchange = () => { c.stopAfterLoss = $('#scLoss').checked; saveSC(); };
+    $$('[data-scs]').forEach(b => { b.checked = c.setups.includes(b.dataset.scs); b.onchange = () => { c.setups = $$('[data-scs]').filter(x => x.checked).map(x => x.dataset.scs); if (!c.setups.length) c.setups = ['dip']; saveSC(); }; });
+    $('#scRun').onclick = () => this.runTest();
+    this.toggle();
+    setInterval(() => this.pollLive(), 8000);
+  },
+  toggle() { const c = SC.cfg; $('#scSlRow').hidden = c.exit !== 'pts'; $('#scLotRow').hidden = c.sizing !== 'fixed'; $('#scPctRow').hidden = c.sizing === 'fixed'; this.sizeNote(); },
+  sizeNote() {
+    const c = SC.cfg, m = App.mk.find(x => x.k === c.mk), px = m && m.c.length ? m.c[m.c.length - 1].close : null, sp = S.mk[c.mk];
+    let lot = c.sizing === 'fixed' ? c.lot : Math.floor(c.bal * c.pct / 100 / c.tp * 100 + 1e-9) / 100; if (lot < sp.minLot) lot = sp.minLot;
+    if (!px) { $('#scSize').textContent = ''; return; }
+    const margin = lot * px / c.lev, so = (c.bal - c.soPct / 100 * margin) / (lot * sp.pv);
+    $('#scSize').innerHTML = `At ${money(c.bal)}: lot <b>${fmt(lot)}</b> → a win pays <span class="up">${money((c.tp) * lot * sp.pv)}</span>. With no stop, MT5 closes you at ${c.soPct}% margin level, about <b class="dn">${fmt(so, 0)} points</b> against you = <span class="dn">−${money(c.bal - c.soPct / 100 * margin).replace('$', '$')}</span> (most of the account). Margin used ≈ ${money(margin)} at 1:${c.lev}.`;
+  },
+  async ensureData(m, fromT, label) {
+    const prog = (n, t) => { $('#scOut').innerHTML = `<p class="mute">Loading ${esc(m.label)} ticks ${label}… ${n.toLocaleString()} ticks (back to ${tstr(t)})</p>`; };
+    const tk = await fetchTicks(m.sym, fromT, prog);
+    const c30 = await fetchM30(m.sym);
+    return { tk, c30 };
+  },
+  async runTest() {
+    if (SC.busy) return; const c = SC.cfg, m = App.mk.find(x => x.k === c.mk);
+    if (!m || !m.sym || D.status !== 'live') return toast('Not connected to Deriv yet.');
+    SC.busy = true; $('#scRun').disabled = true;
+    try {
+      const now = Math.floor(Date.now() / 1000), fromT = now - c.days * 86400;
+      const { tk, c30 } = await this.ensureData(m, fromT - 3600, `for the last ${c.days} day(s)`);
+      $('#scOut').innerHTML = '<p class="mute">Testing…</p>'; await new Promise(r => setTimeout(r, 30));
+      const cache = {}, r = scalpRun(tk, c30, m, c, { cache, from: fromT }), s = summarize(r), f = marketFacts(tk, m.dir);
+      // random-entry baseline: same rules, same number of entries per day, random times
+      const nSig = r.signals.length, nC = r.cs.length, base = [];
+      for (let seed = 1; seed <= 15 && nSig; seed++) {
+        let st = seed * 9973; const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296), share = nSig / nC;
+        const rb = scalpRun(tk, c30, m, c, { cache, from: fromT, pickFn: () => rnd() < share }); base.push(summarize(rb));
+      }
+      const bw = base.length ? base.reduce((a, x) => a + (x.wr || 0), 0) / base.length : NaN, ba = base.length ? base.reduce((a, x) => a + (x.avg || 0), 0) / base.length : NaN, bb = base.length ? base.reduce((a, x) => a + x.n, 0) / base.length : 0;
+      SC.res = { r, s, f, bw, ba, bb, m };
+      this.renderTest();
+    } catch (e) { $('#scOut').innerHTML = `<div class="stop">Couldn't load: ${esc(e.message)}</div>`; }
+    SC.busy = false; $('#scRun').disabled = false;
+  },
+  renderTest() {
+    const { r, s, f, bw, ba, bb, m } = SC.res, c = SC.cfg, sess = r.sess, full = sess.filter(x => x.n >= c.maxTrades && x.l === 0).length;
+    const better = s.n >= 30 && isFinite(bw) && s.wr - bw > 0.05 && s.avg > ba;
+    const tf = c.trig === 60 ? 'M1' : 'M5';
+    $('#scOut').innerHTML = `
+      ${f ? `<div class="card"><h3>What ${esc(m.label)} actually did</h3><p class="small">${f.ticks.toLocaleString()} ticks over ${fmt(f.hours, 0)} hours. A drop about every <b>${fmt(f.every, 0)} ticks</b>, average drop <b>${fmt(f.avgDrop, 1)} pts</b>. Between drops it drifts about <b>${fmt(f.driftMin, 2)} pts per minute</b>, so +${c.tp} pts takes roughly <b>${fmt(c.tp / Math.max(1e-6, f.driftMin), 1)} minutes</b> of clean drift. Net over the period: ${f.net >= 0 ? '+' : ''}${fmt(f.net, 1)} pts.</p></div>` : ''}
+      <div class="kpis">${[
+        ['Trades', `${s.n} (${s.w}W / ${s.n - s.w}L)`], ['Win rate', pct(s.wr)], ['Average', `<span class="${s.avg >= 0 ? 'up' : 'dn'}">${s.avg >= 0 ? '+' : ''}${fmt(s.avg, 2)} pts</span>`], ['Balance', `${money(c.bal)} → <b class="${r.bal >= c.bal ? 'up' : 'dn'}">${r.blown ? 'blown' : money(r.bal)}</b>`],
+        ['Stop-outs', `<span class="${s.so ? 'dn' : ''}">${s.so}</span>`], ['Biggest single loss', money(s.worstLoss)], ['Median time to +' + c.tp, isFinite(s.medSecs) ? fmt(s.medSecs / 60, 1) + ' min' : '–'], ['Biggest drop', pct(r.maxDD)]
+      ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div>${v}</div></div>`).join('')}</div>
+      <div class="${better ? 'go' : 'stop'}" style="margin-top:10px"><b>Your spots vs random entries:</b> your ${tf} triggers won <b>${pct(s.wr)}</b> (avg ${fmt(s.avg, 2)} pts). The same rules entering at random times won <b>${pct(bw)}</b> (avg ${fmt(ba, 2)} pts, ~${fmt(bb, 0)} trades). ${s.n < 30 ? 'Too few trades to judge yet — test more days.' : better ? 'Your levels are doing better than chance here.' : 'Not clearly better than random entries in this period.'}</div>
+      <div class="card"><h3>12-hour sessions</h3><p class="mute small">${sess.length} sessions · ${full} reached ${c.maxTrades} trades with no loss · sessions start ${c.startHour}:00 and ${(c.startHour + c.hours) % 24}:00 your time</p>
+      <div class="scroll"><table><tr><th>Session</th><th>Trades</th><th>W / L</th><th>Pts</th><th>P/L</th></tr>${[...sess].reverse().map(x => `<tr><td>${tstr(sessionStart(x.key, c))}</td><td>${x.n}${x.n >= c.maxTrades ? ' ✓' : ''}</td><td>${x.w} / ${x.l}</td><td class="${x.pts >= 0 ? 'up' : 'dn'}">${x.pts >= 0 ? '+' : ''}${fmt(x.pts, 1)}</td><td class="${x.usd >= 0 ? 'up' : 'dn'}">${money(x.usd)}</td></tr>`).join('')}</table></div></div>
+      <div class="card"><h3>Trades</h3><div class="scroll"><table><tr><th>Time</th><th>Setup</th><th>Gr</th><th>Lot</th><th>Pts</th><th>Took</th><th>Exit</th><th>Balance</th></tr>${[...r.closed].reverse().slice(0, 150).map(t => `<tr><td>${tstr(t.t0)}</td><td>${esc(t.type.replace(' at level', '').replace(' close', ''))}</td><td>${t.grade}</td><td>${fmt(t.lot)}${t.forced ? '*' : ''}</td><td class="${t.pts > 0 ? 'up' : 'dn'}">${t.pts > 0 ? '+' : ''}${fmt(t.pts, 2)}</td><td>${t.secs < 120 ? t.secs + 's' : fmt(t.secs / 60, 0) + 'm'}</td><td>${t.why}</td><td>${money(t.bal)}</td></tr>`).join('')}</table></div></div>
+      <p class="mute small">Exits are checked on every tick, spread included. “stop-out” = MT5 closing the trade at ${c.soPct}% margin level (1:${c.lev}). Lots marked * were raised to the minimum lot.</p>`;
+  },
+  // live: current session on real ticks, refreshed every 8 s while this tab is open
+  async pollLive() {
+    if (App.tab !== 'scalp' || D.status !== 'live' || SC.busy) return;
+    const c = SC.cfg, m = App.mk.find(x => x.k === c.mk); if (!m || !m.sym) return;
+    const now = Math.floor(Date.now() / 1000), key = sessionKey(now, c), st = sessionStart(key, c);
+    try {
+      if (!SC.live || SC.live.key !== key || SC.live.mk !== c.mk) {
+        $('#scLive').innerHTML = '<p class="mute">Loading this session\'s ticks…</p>';
+        const tk = await fetchTicks(m.sym, st - 3 * 3600); SC.live = { key, mk: c.mk, tk, c30: await fetchM30(m.sym), cache: {}, st };
+      } else {
+        const L = SC.live, lastT = L.tk.t[L.tk.t.length - 1];
+        const r = await D.send({ ticks_history: m.sym, style: 'ticks', count: 5000, end: 'latest', start: lastT + 1 });
+        const h = r.history || {}; (h.times || []).forEach((t, i) => { if (+t > L.tk.t[L.tk.t.length - 1]) { L.tk.t.push(+t); L.tk.p.push(+h.prices[i]); } });
+        if (L.tk.t[L.tk.t.length - 1] - L.c30[L.c30.length - 1].time >= 3600) { L.c30 = await fetchM30(m.sym); L.cache = {}; }
+      }
+      this.renderLive();
+    } catch (e) { $('#scLive').innerHTML = `<p class="dn">Live: ${esc(e.message)}</p>`; }
+  },
+  renderLive() {
+    const L = SC.live, c = SC.cfg, m = App.mk.find(x => x.k === c.mk); this.sizeNote();
+    if (!L || L.mk !== c.mk) { $('#scLive').innerHTML = '<p class="mute">Open this tab while connected to watch the current session.</p>'; return; }
+    const r = scalpRun(L.tk, L.c30, m, c, { cache: L.cache, from: L.st }), S0 = r.sess.find(s => s.key === L.key) || { n: 0, w: 0, l: 0, pts: 0, usd: 0 }, o = r.open;
+    const px = L.tk.p[L.tk.p.length - 1], left = Math.max(0, c.maxTrades - S0.n), end = sessionStart(L.key + 1, c);
+    let box;
+    if (o && o.isNew) box = `<div class="go"><div class="big">SCALP ENTRY NOW · ${m.dir > 0 ? 'BUY' : 'SELL'}</div><div class="kv"><span>Setup</span><b>${esc(o.type)} · grade ${o.grade}</b><span>Entry (buy price)</span><b>${fmt(o.entry + (m.dir > 0 ? (+S.mk[c.mk].spread || 0) : 0), 2)}</b><span>Take profit</span><b>${fmt(o.entry + (m.dir > 0 ? (+S.mk[c.mk].spread || 0) : 0) + m.dir * c.tp, 2)} (+${c.tp})</b><span>Lot</span><b>${fmt(o.lot)}</b><span>Stop-out if</span><b class="dn">−${fmt(o.soPts, 0)} pts</b></div></div>`;
+    else if (o) box = `<div class="plan"><b>In a scalp since ${hm(o.t0)}</b> · now <span class="${o.now >= 0 ? 'up' : 'dn'}">${o.now >= 0 ? '+' : ''}${fmt(o.now, 2)} pts</span> of +${c.tp}</div>`;
+    else if (!left) box = `<div class="stop"><b>Session done: ${c.maxTrades} trades taken.</b> Next session starts ${hm(end)}.</div>`;
+    else if (S0.stopped) box = `<div class="stop"><b>Session stopped after a loss</b> (your rule). Next session ${hm(end)}.</div>`;
+    else box = `<div class="plan"><b>Waiting for a ${c.trig === 60 ? 'M1' : 'M5'} close at one of your levels.</b> ${left} trade${left === 1 ? '' : 's'} left this session.</div>`;
+    $('#scLive').innerHTML = `<div class="row sb"><b>${esc(m.label)}</b><span class="big">${fmt(px, 2)}</span></div>
+      <p class="small">This session (${hm(L.st)} – ${hm(end)}): <b>${S0.n}/${c.maxTrades}</b> trades · ${S0.w}W / ${S0.l}L · <span class="${S0.pts >= 0 ? 'up' : 'dn'}">${S0.pts >= 0 ? '+' : ''}${fmt(S0.pts, 1)} pts</span></p>${box}`;
+    if (o && o.isNew) { const k = 'sc:' + c.mk + ':' + o.t0; if (!alerted.has(k)) { alerted.add(k); save('alerted', [...alerted].slice(-300)); const msg = `${m.dir > 0 ? 'BUY' : 'SELL'} ${m.label} scalp · ${o.type} · ${o.grade} · entry ${fmt(o.entry, 2)} → +${c.tp}`; toast(msg); if (S.alerts) { App.beep(); App.notify('KLA scalp: ' + m.label, msg); } } }
+  }
+};
+
 document.addEventListener('DOMContentLoaded', () => App.init());
-window.KLA = { App, S, replay, scan, get P() { return P; } };
+window.KLA = { App, S, replay, scan, SC, scalpRun, summarize, marketFacts, ScalpUI, get P() { return P; } };
 </script>
 </body></html>
