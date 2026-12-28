@@ -74,8 +74,9 @@ tr.hl td{background:#2f2a10}#chart{height:55vh}.kpis{display:grid;grid-template-
   <div class="card" id="scLive"><p class="mute">Connecting…</p></div>
   <div class="card"><h3>Your plan</h3>
     <div class="row"><label class="f">Market<select id="scMk"></select></label><label class="f">Target (price points)<input id="scTp" type="number" step="any"></label></div>
-    <div class="row"><label class="f">Trigger candle<select id="scTrig"><option value="60">M1 close</option><option value="300">M5 close</option></select></label><label class="f">Minimum grade<select id="scGrade"><option>C</option><option>B</option><option>B+</option><option>A</option><option>A+</option></select></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" data-scs="dip"> Dip at level</label><label class="chk"><input type="checkbox" data-scs="breakout"> Breakout close</label><label class="chk"><input type="checkbox" data-scs="trendline"> Trendline break</label></div>
+    <div class="row"><label class="f">Levels from<select id="scLvTf"><option value="300">M5</option><option value="900">M15</option><option value="1800">M30</option><option value="3600">H1</option></select></label><label class="f">Trigger candle<select id="scTrig"><option value="60">M1 close</option><option value="300">M5 close</option></select></label></div><div class="row"><label class="f">Minimum grade<select id="scGrade"><option>C</option><option>B</option><option>B+</option><option>A</option><option>A+</option></select></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" data-scs="dip"> Dip at level</label><label class="chk"><input type="checkbox" data-scs="breakout"> Breakout close</label><label class="chk"><input type="checkbox" data-scs="trendline"> Trendline break</label><label class="chk"><input type="checkbox" data-scs="trend"> Trend continuation</label></div>
+    <div class="row"><label class="f">Need this much room to the next resistance / trendline (pts, 0 = off)<input id="scRoom" type="number" step="any"></label></div>
     <div class="row"><label class="f">Max trades per session<input id="scMax" type="number"></label><label class="f">Session length (hours)<input id="scHours" type="number"></label><label class="f">First session starts (hour, 0–23)<input id="scStart" type="number"></label></div>
     <div class="row"><label class="f">Wait between trades (min)<input id="scCool" type="number"></label><label class="chk"><input type="checkbox" id="scLoss"> Stop the session after a loss</label></div>
     <div class="row"><label class="f">Exit if it goes wrong<select id="scExit"><option value="stopout">No stop: MT5 stop-out only</option><option value="pts">Stop loss in points</option></select></label><label class="f" id="scSlRow">Stop loss (points)<input id="scSl" type="number" step="any"></label></div>
@@ -1186,11 +1187,14 @@ const App = {
 /* Scalp mode: Sanchy's plan — levels from M30, trigger on an M1 (or M5) close, +2 point target,
    max 10 trades per 12-hour session, exit at the broker's 50% margin stop-out (no stop loss)
    or optional stop / time limit. Exits are simulated tick by tick on Deriv's real ticks. */
+const LVN = { 300: 'M5', 900: 'M15', 1800: 'M30', 3600: 'H1' };
 const SC = {
   mk: 'C500', ticks: {}, c30: {}, live: null, res: null, busy: false,
-  cfg: Object.assign({ mk: 'C500', tp: 2, trig: 60, setups: ['dip', 'breakout', 'trendline'], minGrade: 'B', maxTrades: 10, hours: 12, startHour: 6,
+  cfg: Object.assign({ mk: 'C500', tp: 2, trig: 60, lvTf: 1800, room: 3, setups: ['dip', 'breakout', 'trendline', 'trend'], minGrade: 'B', maxTrades: 10, hours: 12, startHour: 6,
     cooldown: 0, stopAfterLoss: false, exit: 'stopout', slPts: 20, maxMin: 0, sizing: 'pct', lot: 0.2, pct: 2, bal: 100, lev: 400, soPct: 50, days: 3 }, load('scalp', {}))
 };
+if (SC.cfg.room == null) SC.cfg.room = 3;
+if (!SC.cfg.v2) { SC.cfg.v2 = 1; if (!SC.cfg.setups.includes('trend')) SC.cfg.setups.push('trend'); }
 const saveSC = () => save('scalp', SC.cfg);
 
 // ---- data
@@ -1210,9 +1214,10 @@ async function fetchTicks(sym, fromT, onProg) {
   for (const i of idx) { if (T[i] === last) continue; last = T[i]; t2.push(T[i]); p2.push(P[i]); }
   return { t: t2, p: p2 };
 }
-async function fetchM30(sym, toT) {
-  const r = await D.send({ ticks_history: sym, style: 'candles', granularity: 1800, count: 1500, end: toT ? toT : 'latest' });
-  return (r.candles || []).map(toCandle);
+async function fetchM30(sym, toT) { // candles of the level timeframe (M5/M15/M30/H1)
+  const g = SC.cfg.lvTf || 1800;
+  const r = await D.send({ ticks_history: sym, style: 'candles', granularity: g, count: 1500, end: toT ? toT : 'latest' });
+  const a = (r.candles || []).map(toCandle); a.g = g; return a;
 }
 function buildCandles(tk, g) {
   const out = []; let cur = null;
@@ -1230,7 +1235,7 @@ const sessionStart = (key, cfg) => { const ls = key * cfg.hours * 3600 + cfg.sta
 
 // ---- M30 context (levels, trendlines, trend) at a given time, cached per closed M30 candle
 function ctxAt(c30, T, cache) {
-  let k = -1; for (let lo = 0, hi = c30.length - 1; lo <= hi;) { const mid = (lo + hi) >> 1; if (c30[mid].time + 1800 <= T) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+  let k = -1; for (let lo = 0, hi = c30.length - 1; lo <= hi;) { const mid = (lo + hi) >> 1; if (c30[mid].time + (c30.g || 1800) <= T) { k = mid; lo = mid + 1; } else hi = mid - 1; }
   if (k < 60) return null;
   if (cache[k]) return cache[k];
   const a = Core.typicalAtr(c30, k + 1);
@@ -1238,7 +1243,7 @@ function ctxAt(c30, T, cache) {
   const lines = Core.trendLines(c30, { to: k + 1, atr: a });
   const e = Core.ema(c30.slice(Math.max(0, k - 300), k + 1).map(x => x.close), 50), n = e.length - 1;
   const slope = e[n] != null && e[n - 5] != null ? e[n] - e[n - 5] : 0;
-  return (cache[k] = { k, a, levels, lines, slope, frac: x => k + 1 + (x - c30[k].time - 1800) / 1800 });
+  return (cache[k] = { k, a, levels, lines, slope, frac: x => k + 1 + (x - c30[k].time - (c30.g || 1800)) / (c30.g || 1800) });
 }
 function gradeOf(L, cx, d, extra, price) {
   let n = extra || 0; if (L.touches >= 5) n++; if (L.touches >= 8) n++;
@@ -1261,7 +1266,17 @@ function trigger(cs, j, cx, d, setups) {
     const v0 = TL.at(cx.frac(k.time)), v1 = TL.at(cx.frac(T));
     if ((p.close - v0) * d <= 0 && (k.close - v1) * d > 0) { const L = { price: v1, tol: TL.tol, touches: TL.touches }; return { type: 'Trendline break', L, g: gradeOf(L, cx, d, 1, T) }; }
   }
+  if (setups.includes('trend') && cx.slope * d > 0 && (k.close - k.open) * d > 0 && (d > 0 ? k.close > p.high : k.close < p.low)) {
+    const L = { price: k.close, tol: 0, touches: 0 }; return { type: 'Trend continuation', L, g: gradeOf(L, cx, d, 0, T) };
+  }
   return null;
+}
+// nearest thing in the way of the drift: a horizontal level or the counter-trendline, ahead of price
+function obstacle(cx, px, T, d) {
+  let best = null;
+  for (const L of cx.levels) { const dist = (L.price - px) * d; if (dist > 0 && (!best || dist < best.dist)) best = { dist, price: L.price, what: (d > 0 ? 'resistance' : 'support') + ` ${fmt(L.price, 2)} (${L.touches} wicks)` }; }
+  for (const TL of cx.lines) { if (TL.type !== (d > 0 ? 'R' : 'S')) continue; const v = TL.at(cx.frac(T)), dist = (v - px) * d; if (dist > 0 && (!best || dist < best.dist)) best = { dist, price: v, what: `counter-trendline ${fmt(v, 2)}` }; }
+  return best;
 }
 
 // ---- the engine. pickFn(j) can force entries at chosen candles (random baseline).
@@ -1269,18 +1284,22 @@ function scalpRun(tk, c30, m, cfg, opt = {}) {
   const d = m.dir, sp = S.mk[m.k], spread = +sp.spread || 0, cs = buildCandles(tk, cfg.trig), order = GRADES, minG = order.indexOf(cfg.minGrade);
   const cache = opt.cache || {}, trades = [], sess = new Map();
   let bal = cfg.bal, peak = bal, maxDD = 0, j = 2, lastExit = 0, blown = false, signals = [];
+  const skip = { found: 0, grade: 0, busy: 0, full: 0, loss: 0, cool: 0, room: 0 };
   const from = opt.from || 0;
   for (; j < cs.length - 1 && !blown; j++) {
     const k = cs[j]; if (k.time < from) continue;
     const closeT = k.time + cfg.trig, cx = ctxAt(c30, closeT, cache); if (!cx) continue;
     let sig = opt.pickFn ? (opt.pickFn(j) ? { type: 'Random', L: { touches: 0 }, g: 'C' } : null) : trigger(cs, j, cx, d, cfg.setups);
     if (!sig) continue;
-    if (!opt.pickFn && order.indexOf(sig.g) < minG) continue;
+    skip.found++;
+    if (!opt.pickFn && order.indexOf(sig.g) < minG) { skip.grade++; continue; }
+    if (!opt.pickFn && cfg.room > 0) { const ob = obstacle(cx, k.close, closeT, d); if (ob && ob.dist < cfg.room) { skip.room++; continue; } }
     if (!opt.pickFn) signals.push(j);
     const key = sessionKey(closeT, cfg), S0 = sess.get(key) || { key, n: 0, w: 0, l: 0, pts: 0, usd: 0, stopped: false, bal0: bal };
     sess.set(key, S0);
-    if (S0.n >= cfg.maxTrades || S0.stopped) continue;
-    if (closeT < lastExit + cfg.cooldown * 60) continue;
+    if (S0.n >= cfg.maxTrades) { skip.full++; continue; }
+    if (S0.stopped) { skip.loss++; continue; }
+    if (closeT < lastExit + cfg.cooldown * 60) { skip.cool++; continue; }
     // entry on the first tick after the trigger candle closes
     let i = cs[j + 1] ? cs[j + 1].i0 : -1; if (i < 0) break;
     const entry = tk.p[i], t0 = tk.t[i];
@@ -1306,10 +1325,14 @@ function scalpRun(tk, c30, m, cfg, opt = {}) {
     S0.n++; S0.pts += exit; S0.usd += usd; if (exit > 0) S0.w++; else { S0.l++; if (cfg.stopAfterLoss) S0.stopped = true; }
     peak = Math.max(peak, bal); maxDD = Math.max(maxDD, peak > 0 ? (peak - bal) / peak : 0);
     // skip candles that were inside the trade
-    while (j + 1 < cs.length - 1 && cs[j + 1].time + cfg.trig <= tk.t[ex]) j++;
+    while (j + 1 < cs.length - 1 && cs[j + 1].time + cfg.trig <= tk.t[ex]) {
+      j++; if (opt.pickFn) continue;
+      const cx2 = ctxAt(c30, cs[j].time + cfg.trig, cache), s2 = cx2 && trigger(cs, j, cx2, d, cfg.setups);
+      if (s2 && order.indexOf(s2.g) >= minG) { const ob = cfg.room > 0 && obstacle(cx2, cs[j].close, cs[j].time + cfg.trig, d); if (!ob || ob.dist >= cfg.room) { skip.found++; skip.busy++; } }
+    }
   }
   const closed = trades.filter(t => !t.open);
-  return { cs, trades, closed, open: trades.find(t => t.open) || null, bal, maxDD, blown, sess: [...sess.values()].filter(s => s.n), signals };
+  return { cs, trades, closed, open: trades.find(t => t.open) || null, bal, maxDD, blown, sess: [...sess.values()].filter(s => s.n), signals, why: skip };
 }
 function summarize(r) {
   const c = r.closed, w = c.filter(t => t.pts > 0), secs = w.map(t => t.secs).sort((a, b) => a - b);
@@ -1333,8 +1356,8 @@ const ScalpUI = {
   init() {
     const c = SC.cfg;
     $('#scMk').innerHTML = MK.map(m => `<option value="${m.k}">${m.label}</option>`).join(''); $('#scMk').value = c.mk;
-    const map = { scTp: 'tp', scTrig: 'trig', scGrade: 'minGrade', scMax: 'maxTrades', scHours: 'hours', scStart: 'startHour', scCool: 'cooldown', scExit: 'exit', scSl: 'slPts', scMin: 'maxMin', scSizing: 'sizing', scLot: 'lot', scPct: 'pct', scBal: 'bal', scLev: 'lev', scSo: 'soPct', scDays: 'days' };
-    for (const [id, k] of Object.entries(map)) { const el = $('#' + id); el.value = c[k]; el.onchange = () => { c[k] = el.tagName === 'SELECT' && isNaN(+el.value) ? el.value : +el.value; saveSC(); this.toggle(); }; }
+    const map = { scTp: 'tp', scTrig: 'trig', scLvTf: 'lvTf', scRoom: 'room', scGrade: 'minGrade', scMax: 'maxTrades', scHours: 'hours', scStart: 'startHour', scCool: 'cooldown', scExit: 'exit', scSl: 'slPts', scMin: 'maxMin', scSizing: 'sizing', scLot: 'lot', scPct: 'pct', scBal: 'bal', scLev: 'lev', scSo: 'soPct', scDays: 'days' };
+    for (const [id, k] of Object.entries(map)) { const el = $('#' + id); el.value = c[k]; el.onchange = () => { c[k] = el.tagName === 'SELECT' && isNaN(+el.value) ? el.value : +el.value; saveSC(); if (k === 'lvTf') { SC.live = null; this.pollLive(); } this.toggle(); }; }
     $('#scMk').onchange = () => { c.mk = $('#scMk').value; saveSC(); SC.res = null; SC.live = null; $('#scOut').innerHTML = ''; this.renderLive(); };
     $('#scLoss').checked = c.stopAfterLoss; $('#scLoss').onchange = () => { c.stopAfterLoss = $('#scLoss').checked; saveSC(); };
     $$('[data-scs]').forEach(b => { b.checked = c.setups.includes(b.dataset.scs); b.onchange = () => { c.setups = $$('[data-scs]').filter(x => x.checked).map(x => x.dataset.scs); if (!c.setups.length) c.setups = ['dip']; saveSC(); }; });
@@ -1372,7 +1395,7 @@ const ScalpUI = {
         const rb = scalpRun(tk, c30, m, c, { cache, from: fromT, pickFn: () => rnd() < share }); base.push(summarize(rb));
       }
       const bw = base.length ? base.reduce((a, x) => a + (x.wr || 0), 0) / base.length : NaN, ba = base.length ? base.reduce((a, x) => a + (x.avg || 0), 0) / base.length : NaN, bb = base.length ? base.reduce((a, x) => a + x.n, 0) / base.length : 0;
-      SC.res = { r, s, f, bw, ba, bb, m };
+      SC.res = { r, s, f, bw, ba, bb, m, from: fromT };
       this.renderTest();
     } catch (e) { $('#scOut').innerHTML = `<div class="stop">Couldn't load: ${esc(e.message)}</div>`; }
     SC.busy = false; $('#scRun').disabled = false;
@@ -1388,10 +1411,39 @@ const ScalpUI = {
         ['Stop-outs', `<span class="${s.so ? 'dn' : ''}">${s.so}</span>`], ['Biggest single loss', money(s.worstLoss)], ['Median time to +' + c.tp, isFinite(s.medSecs) ? fmt(s.medSecs / 60, 1) + ' min' : '–'], ['Biggest drop', pct(r.maxDD)]
       ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div>${v}</div></div>`).join('')}</div>
       <div class="${better ? 'go' : 'stop'}" style="margin-top:10px"><b>Your spots vs random entries:</b> your ${tf} triggers won <b>${pct(s.wr)}</b> (avg ${fmt(s.avg, 2)} pts). The same rules entering at random times won <b>${pct(bw)}</b> (avg ${fmt(ba, 2)} pts, ~${fmt(bb, 0)} trades). ${s.n < 30 ? 'Too few trades to judge yet — test more days.' : better ? 'Your levels are doing better than chance here.' : 'Not clearly better than random entries in this period.'}</div>
-      <div class="card"><h3>12-hour sessions</h3><p class="mute small">${sess.length} sessions · ${full} reached ${c.maxTrades} trades with no loss · sessions start ${c.startHour}:00 and ${(c.startHour + c.hours) % 24}:00 your time</p>
+      ${this.whyBox(r, c, sess)}
+      <div class="card"><h3>${c.hours}-hour sessions</h3><p class="mute small">${sess.length} sessions · ${full} reached ${c.maxTrades} trades with no loss · sessions start ${c.startHour}:00 and ${(c.startHour + c.hours) % 24}:00 your time</p>
       <div class="scroll"><table><tr><th>Session</th><th>Trades</th><th>W / L</th><th>Pts</th><th>P/L</th></tr>${[...sess].reverse().map(x => `<tr><td>${tstr(sessionStart(x.key, c))}</td><td>${x.n}${x.n >= c.maxTrades ? ' ✓' : ''}</td><td>${x.w} / ${x.l}</td><td class="${x.pts >= 0 ? 'up' : 'dn'}">${x.pts >= 0 ? '+' : ''}${fmt(x.pts, 1)}</td><td class="${x.usd >= 0 ? 'up' : 'dn'}">${money(x.usd)}</td></tr>`).join('')}</table></div></div>
       <div class="card"><h3>Trades</h3><div class="scroll"><table><tr><th>Time</th><th>Setup</th><th>Gr</th><th>Lot</th><th>Pts</th><th>Took</th><th>Exit</th><th>Balance</th></tr>${[...r.closed].reverse().slice(0, 150).map(t => `<tr><td>${tstr(t.t0)}</td><td>${esc(t.type.replace(' at level', '').replace(' close', ''))}</td><td>${t.grade}</td><td>${fmt(t.lot)}${t.forced ? '*' : ''}</td><td class="${t.pts > 0 ? 'up' : 'dn'}">${t.pts > 0 ? '+' : ''}${fmt(t.pts, 2)}</td><td>${t.secs < 120 ? t.secs + 's' : fmt(t.secs / 60, 0) + 'm'}</td><td>${t.why}</td><td>${money(t.bal)}</td></tr>`).join('')}</table></div></div>
       <p class="mute small">Exits are checked on every tick, spread included. “stop-out” = MT5 closing the trade at ${c.soPct}% margin level (1:${c.lev}). Lots marked * were raised to the minimum lot.</p>`;
+  },
+  whyBox(r, c, sess) {
+    const w = r.why || {}, nS = Math.max(1, Math.round((r.cs.length ? (r.cs[r.cs.length - 1].time - (SC.res && SC.res.from || r.cs[0].time)) : 0) / (c.hours * 3600)) || sess.length || 1);
+    const per = r.closed.length / nS, lv = LVN[c.lvTf] || 'M30';
+    const tips = [];
+    if (w.grade > w.found * 0.3) tips.push(`<b>${w.grade}</b> triggers were below grade ${esc(c.minGrade)}. Lower the minimum grade to get more (they win less often — check the table).`);
+    if (w.busy > 3) tips.push(`<b>${w.busy}</b> triggers came while a trade was still open. A trade that goes against you with no stop blocks everything after it — try “Close after” 3–5 min.`);
+    if (w.found / nS < c.maxTrades) tips.push(`Price only reached your ${lv} levels <b>${fmt(w.found / nS, 1)}</b> times per session. Use <b>Levels from M15 or M5</b> for more levels close to price (smaller levels, more trades).`);
+    if (w.room) tips.push(`<b>${w.room}</b> triggers were skipped because a resistance or counter-trendline was less than ${c.room} pts ahead — no room for +${c.tp}. That's your “stop scalping near the line” rule.`);
+    if (w.full) tips.push(`${w.full} triggers came after the session already had ${c.maxTrades} trades.`);
+    if (w.loss) tips.push(`${w.loss} triggers were skipped by your “stop after a loss” rule.`);
+    return `<div class="card"><h3>Why ${fmt(per, 1)} trades per session, not ${c.maxTrades}</h3><p class="small">Triggers found: <b>${w.found}</b> · taken: <b>${r.closed.length + (r.open ? 1 : 0)}</b> · below grade: ${w.grade} · while a trade was open: ${w.busy} · too close to resistance/trendline: ${w.room || 0} · session full: ${w.full}${w.loss ? ' · after a loss: ' + w.loss : ''}${w.cool ? ' · waiting between trades: ' + w.cool : ''}</p>${tips.length ? `<ul class="small">${tips.map(t => `<li>${t}</li>`).join('')}</ul>` : ''}</div>`;
+  },
+  watch(L, m, c, px) {
+    const cx = ctxAt(L.c30, Math.floor(Date.now() / 1000), L.cache); if (!cx) return '';
+    const d = m.dir, lv = LVN[c.lvTf] || 'M30', tf = c.trig === 60 ? 'M1' : 'M5';
+    const sup = cx.levels.filter(x => (px - x.price) * d > 0).sort((a, b) => Math.abs(px - a.price) - Math.abs(px - b.price)).slice(0, 2);
+    const res = cx.levels.filter(x => (x.price - px) * d > 0).sort((a, b) => Math.abs(px - a.price) - Math.abs(px - b.price)).slice(0, 2);
+    const nowF = cx.frac(Math.floor(Date.now() / 1000)), tls = cx.lines.filter(T => T.type === (d > 0 ? 'R' : 'S')).map(T => T.at(nowF)).filter(v => (v - px) * d > 0).sort((a, b) => Math.abs(a - px) - Math.abs(b - px)).slice(0, 1);
+    const g = (L0, ex) => gradeOf(L0, cx, d, ex, Math.floor(Date.now() / 1000));
+    const rows = [
+      ...sup.map(x => `<li><b>${d > 0 ? 'Support' : 'Resistance'} ${fmt(x.price, 2)}</b> (${x.touches} wicks, grade ${g(x, 0)}) · ${fmt(Math.abs(px - x.price), 1)} pts ${d > 0 ? 'below' : 'above'}. ${d > 0 ? 'Buy' : 'Sell'} if an ${tf} wick dips in and closes back ${d > 0 ? 'above' : 'below'}.</li>`),
+      ...res.map(x => `<li><b>Breakout ${fmt(x.price, 2)}</b> (${x.touches} wicks, grade ${g(x, 0)}) · ${fmt(Math.abs(x.price - px), 1)} pts ${d > 0 ? 'above' : 'below'}. ${d > 0 ? 'Buy' : 'Sell'} on an ${tf} close ${d > 0 ? 'above' : 'below'}.</li>`),
+      ...tls.map(v => `<li><b>Counter-trendline ${fmt(v, 2)}</b> · ${fmt(Math.abs(v - px), 1)} pts away. ${d > 0 ? 'Buy' : 'Sell'} on an ${tf} close through it.</li>`)
+    ];
+    const nowT = Math.floor(Date.now() / 1000), ob = obstacle(cx, px, nowT, d), up = cx.slope * d > 0;
+    const roomLine = `<p class="small" style="margin:10px 0 0"><b>M30 trend:</b> ${up ? (d > 0 ? 'rising ✓ (buys favoured)' : 'falling ✓ (sells favoured)') : '<span class="warn">flat / against you</span>'} · ` + (ob ? (ob.dist >= c.room ? `<b class="up">Room to scalp:</b> ${fmt(ob.dist, 1)} pts up to ${ob.what}.` : `<b class="dn">Paused:</b> only ${fmt(ob.dist, 1)} pts to ${ob.what}. Wait for an ${tf} close ${d > 0 ? 'above' : 'below'} it, then scalps resume.`) : '<b class="up">Room to scalp:</b> no level or trendline ahead.') + '</p>';
+    return roomLine + `<p class="small" style="margin:10px 0 0"><b>Watching (${lv} levels, grade ${esc(c.minGrade)}+ only):</b></p><ul class="small" style="margin:4px 0 0 18px;padding:0">${rows.join('') || '<li>No levels near price on this timeframe.</li>'}</ul>`;
   },
   // live: current session on real ticks, refreshed every 8 s while this tab is open
   async pollLive() {
@@ -1406,7 +1458,7 @@ const ScalpUI = {
         const L = SC.live, lastT = L.tk.t[L.tk.t.length - 1];
         const r = await D.send({ ticks_history: m.sym, style: 'ticks', count: 5000, end: 'latest', start: lastT + 1 });
         const h = r.history || {}; (h.times || []).forEach((t, i) => { if (+t > L.tk.t[L.tk.t.length - 1]) { L.tk.t.push(+t); L.tk.p.push(+h.prices[i]); } });
-        if (L.tk.t[L.tk.t.length - 1] - L.c30[L.c30.length - 1].time >= 3600) { L.c30 = await fetchM30(m.sym); L.cache = {}; }
+        if (L.tk.t[L.tk.t.length - 1] - L.c30[L.c30.length - 1].time >= 2 * (L.c30.g || 1800)) { L.c30 = await fetchM30(m.sym); L.cache = {}; }
       }
       this.renderLive();
     } catch (e) { $('#scLive').innerHTML = `<p class="dn">Live: ${esc(e.message)}</p>`; }
@@ -1423,7 +1475,7 @@ const ScalpUI = {
     else if (S0.stopped) box = `<div class="stop"><b>Session stopped after a loss</b> (your rule). Next session ${hm(end)}.</div>`;
     else box = `<div class="plan"><b>Waiting for a ${c.trig === 60 ? 'M1' : 'M5'} close at one of your levels.</b> ${left} trade${left === 1 ? '' : 's'} left this session.</div>`;
     $('#scLive').innerHTML = `<div class="row sb"><b>${esc(m.label)}</b><span class="big">${fmt(px, 2)}</span></div>
-      <p class="small">This session (${hm(L.st)} – ${hm(end)}): <b>${S0.n}/${c.maxTrades}</b> trades · ${S0.w}W / ${S0.l}L · <span class="${S0.pts >= 0 ? 'up' : 'dn'}">${S0.pts >= 0 ? '+' : ''}${fmt(S0.pts, 1)} pts</span></p>${box}`;
+      <p class="small">This session (${hm(L.st)} – ${hm(end)}): <b>${S0.n}/${c.maxTrades}</b> trades · ${S0.w}W / ${S0.l}L · <span class="${S0.pts >= 0 ? 'up' : 'dn'}">${S0.pts >= 0 ? '+' : ''}${fmt(S0.pts, 1)} pts</span></p>${box}${o ? '' : this.watch(L, m, c, px)}`;
     if (o && o.isNew) { const k = 'sc:' + c.mk + ':' + o.t0; if (!alerted.has(k)) { alerted.add(k); save('alerted', [...alerted].slice(-300)); const msg = `${m.dir > 0 ? 'BUY' : 'SELL'} ${m.label} scalp · ${o.type} · ${o.grade} · entry ${fmt(o.entry, 2)} → +${c.tp}`; toast(msg); if (S.alerts) { App.beep(); App.notify('KLA scalp: ' + m.label, msg); } } }
   }
 };
