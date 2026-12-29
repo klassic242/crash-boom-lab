@@ -1,0 +1,40 @@
+{
+  "_help": "Edit on GitHub (pencil icon) to change the bot. It reads this file every run.",
+  "market": "C500",
+  "marketSpec": {
+    "spread": 0,
+    "minLot": 0.2,
+    "maxLot": 290
+  },
+  "plan": {
+    "tp": 2,
+    "trig": 60,
+    "lvTf": 1800,
+    "minGrade": "B",
+    "room": 3,
+    "setups": [
+      "dip",
+      "breakout",
+      "trendline",
+      "trend"
+    ],
+    "maxTrades": 10,
+    "hours": 12,
+    "startHour": 6,
+    "cooldown": 0,
+    "stopAfterLoss": false,
+    "exit": "stopout",
+    "slPts": 20,
+    "maxMin": 0,
+    "sizing": "pct",
+    "pct": 2,
+    "lot": 0.2,
+    "bal": 100,
+    "lev": 400,
+    "soPct": 50
+  },
+  "autoTune": true,
+  "tuneEveryHours": 12,
+  "tuneDays": 4,
+  "resetToken": "start-1"
+}
