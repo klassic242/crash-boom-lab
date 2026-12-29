@@ -76,7 +76,7 @@ tr.hl td{background:#2f2a10}#chart{height:55vh}.kpis{display:grid;grid-template-
   <div class="card"><h3>Your plan</h3>
     <div class="row"><label class="f">Market<select id="scMk"></select></label><label class="f">Target (price points)<input id="scTp" type="number" step="any"></label></div>
     <div class="row"><label class="f">Levels from<select id="scLvTf"><option value="300">M5</option><option value="900">M15</option><option value="1800">M30</option><option value="3600">H1</option></select></label><label class="f">Trigger candle<select id="scTrig"><option value="60">M1 close</option><option value="300">M5 close</option></select></label></div><div class="row"><label class="f">Minimum grade<select id="scGrade"><option>C</option><option>B</option><option>B+</option><option>A</option><option>A+</option></select></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" data-scs="dip"> Dip at level</label><label class="chk"><input type="checkbox" data-scs="breakout"> Breakout close</label><label class="chk"><input type="checkbox" data-scs="trendline"> Trendline break</label><label class="chk"><input type="checkbox" data-scs="trend"> Trend continuation</label></div>
+    <div class="row"><label class="chk"><input type="checkbox" data-scs="dip"> Dip at level</label><label class="chk"><input type="checkbox" data-scs="sweep"> Liquidity sweep</label><label class="chk"><input type="checkbox" data-scs="breakout"> Breakout close</label><label class="chk"><input type="checkbox" data-scs="trendline"> Trendline break</label><label class="chk"><input type="checkbox" data-scs="trend"> Trend continuation</label></div>
     <div class="row"><label class="f">Need this much room to the next resistance / trendline (pts, 0 = off)<input id="scRoom" type="number" step="any"></label></div>
     <div class="row"><label class="f">Max trades per session<input id="scMax" type="number"></label><label class="f">Session length (hours)<input id="scHours" type="number"></label><label class="f">First session starts (hour, 0–23)<input id="scStart" type="number"></label></div>
     <div class="row"><label class="f">Wait between trades (min)<input id="scCool" type="number"></label><label class="chk"><input type="checkbox" id="scLoss"> Stop the session after a loss</label></div>
@@ -85,7 +85,8 @@ tr.hl td{background:#2f2a10}#chart{height:55vh}.kpis{display:grid;grid-template-
     <div class="row"><label class="f">Lot size<select id="scSizing"><option value="pct">Compound: win this % per trade</option><option value="fixed">Fixed lot</option></select></label><label class="f" id="scPctRow">% of balance per win<input id="scPct" type="number" step="any"></label><label class="f" id="scLotRow">Lot<input id="scLot" type="number" step="any"></label></div>
     <div class="row"><label class="f">Balance ($)<input id="scBal" type="number" step="any"></label><label class="f">Leverage 1:<input id="scLev" type="number"></label><label class="f">Stop-out margin level %<input id="scSo" type="number"></label></div>
     <p class="small" id="scSize"></p>
-    <div class="row"><label class="f">Test on the last (days)<select id="scDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option></select></label><button class="pri" id="scRun">Test on real ticks</button></div>
+    <div class="row"><label class="f">Test on the last (days)<select id="scDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days (slow: ~2.6M ticks)</option></select></label><button class="pri" id="scRun">Test on real ticks</button><button id="scRsi">RSI study</button></div>
+    <div class="row"><label class="f">Your RSI support line (for the RSI study)<input id="scRsiLine" type="number" value="40"></label></div>
     <p class="mute small">Leverage: check Crash 500 in MT5 → Specification. Deriv lists Boom 900 at 1:400.</p></div>
   <div id="scOut"></div></section>
 <section class="tab" id="t-risk" hidden><h2>Risk test</h2>
@@ -1191,28 +1192,29 @@ const App = {
 const LVN = { 300: 'M5', 900: 'M15', 1800: 'M30', 3600: 'H1' };
 const SC = {
   mk: 'C500', ticks: {}, c30: {}, live: null, res: null, busy: false,
-  cfg: Object.assign({ mk: 'C500', tp: 2, trig: 60, lvTf: 1800, room: 3, setups: ['dip', 'breakout', 'trendline', 'trend'], minGrade: 'B', maxTrades: 10, hours: 12, startHour: 6,
+  cfg: Object.assign({ mk: 'C500', tp: 2, trig: 60, lvTf: 1800, room: 3, setups: ['dip', 'sweep', 'breakout', 'trendline', 'trend'], minGrade: 'B', maxTrades: 10, hours: 12, startHour: 6,
     cooldown: 0, stopAfterLoss: false, exit: 'stopout', slPts: 20, maxMin: 0, sizing: 'pct', lot: 0.2, pct: 2, bal: 100, lev: 400, soPct: 50, days: 3 }, load('scalp', {}))
 };
 if (SC.cfg.room == null) SC.cfg.room = 3;
+if (!SC.cfg.v3) { SC.cfg.v3 = 1; if (!SC.cfg.setups.includes('sweep')) SC.cfg.setups.push('sweep'); }
 if (!SC.cfg.v2) { SC.cfg.v2 = 1; if (!SC.cfg.setups.includes('trend')) SC.cfg.setups.push('trend'); }
 const saveSC = () => save('scalp', SC.cfg);
 
 // ---- data
 async function fetchTicks(sym, fromT, onProg) {
-  const T = [], P = []; let end = 'latest', guard = 0;
-  while (guard++ < 400) {
+  const chunks = []; let end = 'latest', guard = 0, total = 0;
+  while (guard++ < 1200) {
     const r = await D.send({ ticks_history: sym, style: 'ticks', count: 5000, end, start: Math.max(1, fromT) });
     const h = r.history || {}, tt = h.times || [], pp = h.prices || [];
     if (!tt.length) break;
-    T.unshift(...tt.map(Number)); P.unshift(...pp.map(Number));
-    if (onProg) onProg(T.length, +tt[0]);
+    chunks.push([tt, pp]); total += tt.length;
+    if (onProg) onProg(total, +tt[0]);
     if (+tt[0] <= fromT || tt.length < 5000) break;
     end = +tt[0] - 1;
   }
-  // de-duplicate and sort
-  const idx = T.map((t, i) => i).sort((a, b) => T[a] - T[b]), t2 = [], p2 = []; let last = -1;
-  for (const i of idx) { if (T[i] === last) continue; last = T[i]; t2.push(T[i]); p2.push(P[i]); }
+  // chunks arrive newest first; each chunk is oldest→newest. Join, then drop duplicates.
+  const t2 = [], p2 = []; let last = -1;
+  for (let c = chunks.length - 1; c >= 0; c--) { const [tt, pp] = chunks[c]; for (let i = 0; i < tt.length; i++) { const t = +tt[i]; if (t <= last) continue; last = t; t2.push(t); p2.push(+pp[i]); } }
   return { t: t2, p: p2 };
 }
 async function fetchM30(sym, toT) { // candles of the level timeframe (M5/M15/M30/H1)
@@ -1255,6 +1257,11 @@ function gradeOf(L, cx, d, extra, price) {
 // trigger on closed candle j (of trigger timeframe)
 function trigger(cs, j, cx, d, setups) {
   const k = cs[j], p = cs[j - 1], T = k.time + (cs[1] ? cs[1].time - cs[0].time : 60);
+  if (setups.includes('sweep')) for (const L of cx.levels) {
+    // swept: a wick went through the level in the last ~15 minutes; trigger: this candle closes back on the right side
+    const gg = cs[1] ? cs[1].time - cs[0].time : 60, look = Math.max(3, Math.round(900 / gg)); let swept = false; for (let q = Math.max(1, j - look); q <= j; q++) if (d > 0 ? cs[q].low < L.price - L.tol : cs[q].high > L.price + L.tol) { swept = true; break; }
+    if (swept && (p.close - L.price) * d <= 0 && (k.close - L.price) * d > 0) return { type: 'Liquidity sweep', L, g: gradeOf(L, cx, d, 1, T) };
+  }
   if (setups.includes('dip')) for (const L of cx.levels) {
     const touched = d > 0 ? k.low <= L.price + L.tol : k.high >= L.price - L.tol, far = d > 0 ? k.low >= L.price - 3 * L.tol : k.high <= L.price + 3 * L.tol;
     if (touched && far && (k.close - L.price) * d > 0 && (k.close - k.open) * d >= 0) return { type: 'Dip at level', L, g: gradeOf(L, cx, d, 0, T) };
@@ -1285,7 +1292,8 @@ function scalpRun(tk, c30, m, cfg, opt = {}) {
   const d = m.dir, sp = S.mk[m.k], spread = +sp.spread || 0, cs = buildCandles(tk, cfg.trig), order = GRADES, minG = order.indexOf(cfg.minGrade);
   const cache = opt.cache || {}, trades = [], sess = new Map();
   let bal = cfg.bal, peak = bal, maxDD = 0, j = 2, lastExit = 0, blown = false, signals = [];
-  const skip = { found: 0, grade: 0, busy: 0, full: 0, loss: 0, cool: 0, room: 0 };
+  const skip = { found: 0, grade: 0, busy: 0, full: 0, loss: 0, cool: 0, room: 0 }, skipped = [];
+  const note = (j, sg, reason) => { if (!opt.pickFn && skipped.length < 400) skipped.push({ t: cs[j].time + cfg.trig, type: sg.type, g: sg.g, price: cs[j].close, reason }); };
   const from = opt.from || 0;
   for (; j < cs.length - 1 && !blown; j++) {
     const k = cs[j]; if (k.time < from) continue;
@@ -1293,14 +1301,14 @@ function scalpRun(tk, c30, m, cfg, opt = {}) {
     let sig = opt.pickFn ? (opt.pickFn(j) ? { type: 'Random', L: { touches: 0 }, g: 'C' } : null) : trigger(cs, j, cx, d, cfg.setups);
     if (!sig) continue;
     skip.found++;
-    if (!opt.pickFn && order.indexOf(sig.g) < minG) { skip.grade++; continue; }
-    if (!opt.pickFn && cfg.room > 0) { const ob = obstacle(cx, k.close, closeT, d); if (ob && ob.dist < cfg.room) { skip.room++; continue; } }
+    if (!opt.pickFn && order.indexOf(sig.g) < minG) { skip.grade++; note(j, sig, `grade ${sig.g} is below ${cfg.minGrade}`); continue; }
+    if (!opt.pickFn && cfg.room > 0) { const ob = obstacle(cx, k.close, closeT, d); if (ob && ob.dist < cfg.room) { skip.room++; note(j, sig, `only ${fmt(ob.dist, 1)} pts to ${ob.what}`); continue; } }
     if (!opt.pickFn) signals.push(j);
     const key = sessionKey(closeT, cfg), S0 = sess.get(key) || { key, n: 0, w: 0, l: 0, pts: 0, usd: 0, stopped: false, bal0: bal };
     sess.set(key, S0);
-    if (S0.n >= cfg.maxTrades) { skip.full++; continue; }
-    if (S0.stopped) { skip.loss++; continue; }
-    if (closeT < lastExit + cfg.cooldown * 60) { skip.cool++; continue; }
+    if (S0.n >= cfg.maxTrades) { skip.full++; note(j, sig, `session already had ${cfg.maxTrades} trades`); continue; }
+    if (S0.stopped) { skip.loss++; note(j, sig, 'session stopped after a loss'); continue; }
+    if (closeT < lastExit + cfg.cooldown * 60) { skip.cool++; note(j, sig, 'waiting between trades'); continue; }
     // entry on the first tick after the trigger candle closes
     let i = cs[j + 1] ? cs[j + 1].i0 : -1; if (i < 0) break;
     const entry = tk.p[i], t0 = tk.t[i];
@@ -1329,11 +1337,11 @@ function scalpRun(tk, c30, m, cfg, opt = {}) {
     while (j + 1 < cs.length - 1 && cs[j + 1].time + cfg.trig <= tk.t[ex]) {
       j++; if (opt.pickFn) continue;
       const cx2 = ctxAt(c30, cs[j].time + cfg.trig, cache), s2 = cx2 && trigger(cs, j, cx2, d, cfg.setups);
-      if (s2 && order.indexOf(s2.g) >= minG) { const ob = cfg.room > 0 && obstacle(cx2, cs[j].close, cs[j].time + cfg.trig, d); if (!ob || ob.dist >= cfg.room) { skip.found++; skip.busy++; } }
+      if (s2 && order.indexOf(s2.g) >= minG) { const ob = cfg.room > 0 && obstacle(cx2, cs[j].close, cs[j].time + cfg.trig, d); if (!ob || ob.dist >= cfg.room) { skip.found++; skip.busy++; note(j, s2, 'a trade was still open'); } }
     }
   }
   const closed = trades.filter(t => !t.open);
-  return { cs, trades, closed, open: trades.find(t => t.open) || null, bal, maxDD, blown, sess: [...sess.values()].filter(s => s.n), signals, why: skip };
+  return { cs, trades, closed, open: trades.find(t => t.open) || null, bal, maxDD, blown, sess: [...sess.values()].filter(s => s.n), signals, why: skip, skipped };
 }
 function summarize(r) {
   const c = r.closed, w = c.filter(t => t.pts > 0), secs = w.map(t => t.secs).sort((a, b) => a - b);
@@ -1352,6 +1360,54 @@ function marketFacts(tk, d) {
   return { ticks: n, hours: secs / 3600, every: drops ? (n - 1) / drops : Infinity, avgDrop: drops ? dropSum / drops : 0, driftMin: dn ? drift / dn * (n - 1) / secs * 60 : 0, net: (tk.p[n - 1] - tk.p[0]) * d };
 }
 
+// ---- RSI study: which RSI entry rule (if any) beats random entries for +tp scalps on real ticks
+function rsiStudy(tk, m, opt) {
+  const d = m.dir, sp = +S.mk[m.k].spread || 0, tp = opt.tp, out = [];
+  const tfs = opt.tfs || [60, 300], holds = [1, 3, 5, 0], CAP = 240 * 60, SO = opt.soPts || 96;
+  for (const g of tfs) {
+    const cs = buildCandles(tk, g), cl = cs.map(c => c.close), r0 = Core.rsi(cl, 14), R = d > 0 ? r0 : r0.map(x => 100 - x);
+    const e50 = Core.ema(cl, 50);
+    const rules = [
+      { name: 'Hooks up from under 20', f: j => R[j - 1] < 20 && R[j] >= 20 },
+      { name: 'Hooks up from under 25', f: j => R[j - 1] < 25 && R[j] >= 25 },
+      { name: 'Hooks up from under 30', f: j => R[j - 1] < 30 && R[j] >= 30 },
+      { name: 'Hooks up from under 30 + green candle', f: j => R[j - 1] < 30 && R[j] >= 30 && (cs[j].close - cs[j].open) * d > 0 },
+      { name: 'Under 30 and still falling (buy the dip early)', f: j => R[j] < 30 && R[j] < R[j - 1] },
+      { name: `Bounces off your RSI line (${opt.line || 40}): dips to it in an uptrend range, turns up`, f: j => { const L = opt.line || 40; if (!(Math.abs(R[j - 1] - L) <= 3 && R[j] > R[j - 1] && R[j - 2] > R[j - 1])) return false; for (let q = j - 20; q < j - 1; q++) if (!(R[q] >= L - 5)) return false; return true; } },
+      { name: 'Crosses above 50', f: j => R[j - 1] < 50 && R[j] >= 50 },
+      { name: 'Crosses above 50 + above EMA 50', f: j => R[j - 1] < 50 && R[j] >= 50 && (cl[j] - e50[j]) * d > 0 },
+      { name: 'Goes above 70 (strong drift)', f: j => R[j - 1] < 70 && R[j] >= 70 },
+      { name: 'Above 70 + above EMA 50', f: j => R[j - 1] < 70 && R[j] >= 70 && (cl[j] - e50[j]) * d > 0 }
+    ];
+    const sim = (pick, hold) => { // one trade at a time; exits on ticks
+      const tr = []; let busyUntil = 0;
+      for (let j = 60; j < cs.length - 1; j++) {
+        if (!(R[j] >= 0) || cs[j].time + g < busyUntil || !pick(j)) continue;
+        const i = cs[j + 1].i0, e = tk.p[i], t0 = tk.t[i], lim = hold ? hold * 60 : CAP; let res = null;
+        for (let q = i + 1; q < tk.t.length; q++) {
+          const pts = (tk.p[q] - e) * d - sp;
+          if (pts >= tp) { res = { pts, secs: tk.t[q] - t0, why: 'tp' }; break; }
+          if (pts <= -SO) { res = { pts, secs: tk.t[q] - t0, why: 'so' }; break; }
+          if (tk.t[q] - t0 >= lim) { res = { pts, secs: tk.t[q] - t0, why: 'time' }; break; }
+        }
+        if (!res) break;
+        tr.push(res); busyUntil = t0 + res.secs;
+      }
+      return tr;
+    };
+    const days = (tk.t[tk.t.length - 1] - tk.t[0]) / 86400;
+    const stat = tr => { const n = tr.length, w = tr.filter(x => x.pts > 0).length, avg = n ? tr.reduce((s, x) => s + x.pts, 0) / n : NaN; const ws = tr.filter(x => x.why === 'tp').map(x => x.secs).sort((a, b) => a - b); return { n, perDay: n / days, wr: n ? w / n : NaN, avg, worst: n ? Math.min(...tr.map(x => x.pts)) : NaN, so: tr.filter(x => x.why === 'so').length, med: ws.length ? ws[ws.length >> 1] : NaN }; };
+    for (const hold of holds) {
+      // random baseline: enter on random candles at a similar rate as the RSI rules
+      let st = 12345 + hold * 7 + g; const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
+      const base = []; for (let s2 = 0; s2 < 8; s2++) base.push(stat(sim(() => rnd() < 0.05, hold)));
+      const bAvg = base.reduce((s, x) => s + (x.avg || 0), 0) / base.length, bWr = base.reduce((s, x) => s + (x.wr || 0), 0) / base.length;
+      for (const rl of rules) { const s3 = stat(sim(rl.f, hold)); out.push(Object.assign({ tf: g, hold, rule: rl.name, bAvg, bWr }, s3)); }
+    }
+  }
+  return { rows: out, days: (tk.t[tk.t.length - 1] - tk.t[0]) / 86400 };
+}
+
 // ---- UI
 const ScalpUI = {
   init() {
@@ -1363,6 +1419,7 @@ const ScalpUI = {
     $('#scLoss').checked = c.stopAfterLoss; $('#scLoss').onchange = () => { c.stopAfterLoss = $('#scLoss').checked; saveSC(); };
     $$('[data-scs]').forEach(b => { b.checked = c.setups.includes(b.dataset.scs); b.onchange = () => { c.setups = $$('[data-scs]').filter(x => x.checked).map(x => x.dataset.scs); if (!c.setups.length) c.setups = ['dip']; saveSC(); }; });
     $('#scRun').onclick = () => this.runTest();
+    $('#scRsi').onclick = () => this.runRsi();
     this.toggle();
     setInterval(() => this.pollLive(), 8000);
     setInterval(() => { if (App.tab === 'scalp') this.loadBot(); }, 60000);
@@ -1417,7 +1474,32 @@ const ScalpUI = {
       <div class="card"><h3>${c.hours}-hour sessions</h3><p class="mute small">${sess.length} sessions · ${full} reached ${c.maxTrades} trades with no loss · sessions start ${c.startHour}:00 and ${(c.startHour + c.hours) % 24}:00 your time</p>
       <div class="scroll"><table><tr><th>Session</th><th>Trades</th><th>W / L</th><th>Pts</th><th>P/L</th></tr>${[...sess].reverse().map(x => `<tr><td>${tstr(sessionStart(x.key, c))}</td><td>${x.n}${x.n >= c.maxTrades ? ' ✓' : ''}</td><td>${x.w} / ${x.l}</td><td class="${x.pts >= 0 ? 'up' : 'dn'}">${x.pts >= 0 ? '+' : ''}${fmt(x.pts, 1)}</td><td class="${x.usd >= 0 ? 'up' : 'dn'}">${money(x.usd)}</td></tr>`).join('')}</table></div></div>
       <div class="card"><h3>Trades</h3><div class="scroll"><table><tr><th>Time</th><th>Setup</th><th>Gr</th><th>Lot</th><th>Pts</th><th>Took</th><th>Exit</th><th>Balance</th></tr>${[...r.closed].reverse().slice(0, 150).map(t => `<tr><td>${tstr(t.t0)}</td><td>${esc(t.type.replace(' at level', '').replace(' close', ''))}</td><td>${t.grade}</td><td>${fmt(t.lot)}${t.forced ? '*' : ''}</td><td class="${t.pts > 0 ? 'up' : 'dn'}">${t.pts > 0 ? '+' : ''}${fmt(t.pts, 2)}</td><td>${t.secs < 120 ? t.secs + 's' : fmt(t.secs / 60, 0) + 'm'}</td><td>${t.why}</td><td>${money(t.bal)}</td></tr>`).join('')}</table></div></div>
+      ${r.skipped && r.skipped.length ? `<div class="card"><h3>Skipped triggers (newest ${Math.min(60, r.skipped.length)} of ${r.skipped.length})</h3><p class="mute small">Compare these times with your chart. If you see a setup that's in neither list, tell me the time and price.</p><div class="scroll"><table><tr><th>Time</th><th>Setup</th><th>Gr</th><th>Price</th><th>Why skipped</th></tr>${[...r.skipped].reverse().slice(0, 60).map(x => `<tr><td>${tstr(x.t)}</td><td>${esc(x.type.replace(' at level', '').replace(' close', ''))}</td><td>${x.g}</td><td>${fmt(x.price, 2)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</table></div></div>` : ''}
       <p class="mute small">Exits are checked on every tick, spread included. “stop-out” = MT5 closing the trade at ${c.soPct}% margin level (1:${c.lev}). Lots marked * were raised to the minimum lot.</p>`;
+  },
+  async runRsi() {
+    if (SC.busy) return; const c = SC.cfg, m = App.mk.find(x => x.k === c.mk);
+    if (!m || !m.sym || D.status !== 'live') return toast('Not connected to Deriv yet.');
+    SC.busy = true; $('#scRsi').disabled = true;
+    try {
+      const fromT = Math.floor(Date.now() / 1000) - c.days * 86400;
+      const prog = (n, t) => { $('#scOut').innerHTML = `<p class="mute">Loading ${esc(m.label)} ticks for the RSI study… ${n.toLocaleString()} ticks (back to ${tstr(t)})</p>`; };
+      const tk = await fetchTicks(m.sym, fromT, prog);
+      $('#scOut').innerHTML = '<p class="mute">Testing 10 RSI rules × 2 timeframes × 4 hold times…</p>'; await new Promise(r => setTimeout(r, 30));
+      const res = rsiStudy(tk, m, { tp: c.tp, soPts: 96, line: +$('#scRsiLine').value || 40 }); SC.rsi = res; this.renderRsi(res, m, c);
+    } catch (e) { $('#scOut').innerHTML = `<div class="stop">Couldn't run: ${esc(e.message)}</div>`; }
+    SC.busy = false; $('#scRsi').disabled = false;
+  },
+  renderRsi(res, m, c) {
+    const holdName = h => h ? h + ' min' : 'no limit';
+    const good = res.rows.filter(r => r.n >= 30 && r.avg > 0 && r.avg > r.bAvg + 0.05).sort((a, b) => b.avg - a.avg);
+    const best = good[0];
+    const tbl = (g, h) => { const rows = res.rows.filter(r => r.tf === g && r.hold === h); const b = rows[0]; return `<h3 style="margin-top:12px">${g === 60 ? 'M1' : 'M5'} RSI · close after ${holdName(h)}</h3><p class="mute small">Random entries: won ${pct(b.bWr)}, avg ${b.bAvg >= 0 ? '+' : ''}${fmt(b.bAvg, 2)} pts</p><div class="scroll"><table><tr><th>Rule</th><th>/day</th><th>Won</th><th>Avg pts</th><th>vs random</th><th>Worst</th></tr>${rows.map(r => `<tr${best && r === best ? ' class="hl"' : ''}><td>${esc(r.rule)}</td><td>${fmt(r.perDay, 1)}</td><td>${pct(r.wr)}</td><td class="${r.avg >= 0 ? 'up' : 'dn'}">${r.avg >= 0 ? '+' : ''}${fmt(r.avg, 2)}</td><td class="${r.avg - r.bAvg >= 0 ? 'up' : 'dn'}">${r.avg - r.bAvg >= 0 ? '+' : ''}${fmt(r.avg - r.bAvg, 2)}</td><td>${fmt(r.worst, 1)}</td></tr>`).join('')}</table></div>`; };
+    $('#scOut').innerHTML = `<div class="card"><h3>RSI study · ${esc(m.label)} · last ${fmt(res.days, 1)} days of real ticks</h3>
+      <p class="small">Every rule buys${m.dir < 0 ? ' (sells on Boom)' : ''} on the candle close, aims for +${c.tp}, one trade at a time, spread ${fmt(+S.mk[m.k].spread || 0, 2)} included. “No limit” trades stay open until +${c.tp} or a 96-pt drop (about your $100 stop-out at 1 lot).</p>
+      ${best ? `<div class="go">Best: <b>${esc(best.rule)}</b> on ${best.tf === 60 ? 'M1' : 'M5'}, close after ${holdName(best.hold)} — ${fmt(best.perDay, 1)} trades/day, won ${pct(best.wr)}, avg +${fmt(best.avg, 2)} pts (${fmt(best.avg - best.bAvg, 2)} better than random).</div>` : '<div class="stop">No RSI rule made money with 30+ trades and beat random entries in this period.</div>'}
+      ${[60, 300].map(g => [1, 3, 5, 0].map(h => tbl(g, h)).join('')).join('')}
+      <p class="mute small">“vs random” is what matters: if a rule only matches random entries, RSI isn't adding anything. Check again on another week before trusting a winner.</p></div>`;
   },
   whyBox(r, c, sess) {
     const w = r.why || {}, nS = Math.max(1, Math.round((r.cs.length ? (r.cs[r.cs.length - 1].time - (SC.res && SC.res.from || r.cs[0].time)) : 0) / (c.hours * 3600)) || sess.length || 1);
@@ -1505,7 +1587,7 @@ const ScalpUI = {
     else if (S0.stopped) box = `<div class="stop"><b>Session stopped after a loss</b> (your rule). Next session ${hm(end)}.</div>`;
     else box = `<div class="plan"><b>Waiting for a ${c.trig === 60 ? 'M1' : 'M5'} close at one of your levels.</b> ${left} trade${left === 1 ? '' : 's'} left this session.</div>`;
     $('#scLive').innerHTML = `<div class="row sb"><b>${esc(m.label)}</b><span class="big">${fmt(px, 2)}</span></div>
-      <p class="small">This session (${hm(L.st)} – ${hm(end)}): <b>${S0.n}/${c.maxTrades}</b> trades · ${S0.w}W / ${S0.l}L · <span class="${S0.pts >= 0 ? 'up' : 'dn'}">${S0.pts >= 0 ? '+' : ''}${fmt(S0.pts, 1)} pts</span></p>${box}${o ? '' : this.watch(L, m, c, px)}`;
+      <p class="small">This session (${hm(L.st)} – ${hm(end)}): <b>${S0.n}/${c.maxTrades}</b> trades · ${S0.w}W / ${S0.l}L · <span class="${S0.pts >= 0 ? 'up' : 'dn'}">${S0.pts >= 0 ? '+' : ''}${fmt(S0.pts, 1)} pts</span></p>${box}${o ? '' : this.watch(L, m, c, px)}${(() => { const sk = (r.skipped || []).filter(x => x.t >= L.st).slice(-5).reverse(); return sk.length ? `<p class="small" style="margin:10px 0 0"><b>Skipped this session:</b></p><ul class="small" style="margin:4px 0 0 18px;padding:0">${sk.map(x => `<li>${hm(x.t)} ${esc(x.type)} (${x.g}) at ${fmt(x.price, 2)} — ${esc(x.reason)}</li>`).join('')}</ul>` : ''; })()}`;
     if (o && o.isNew) { const k = 'sc:' + c.mk + ':' + o.t0; if (!alerted.has(k)) { alerted.add(k); save('alerted', [...alerted].slice(-300)); const msg = `${m.dir > 0 ? 'BUY' : 'SELL'} ${m.label} scalp · ${o.type} · ${o.grade} · entry ${fmt(o.entry, 2)} → +${c.tp}`; toast(msg); if (S.alerts) { App.beep(); App.notify('KLA scalp: ' + m.label, msg); } } }
   }
 };
